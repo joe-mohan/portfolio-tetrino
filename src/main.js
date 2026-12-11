@@ -2,6 +2,7 @@ import './style.css';
 import { floors, easterEggs, contact } from './floors.js';
 import { Navigator } from './navigator.js';
 import { accents } from './world/accents.js';
+import { createSketch } from './sketch.js';
 // The 3D world (three.js and everything built on it) loads after the page has painted: see Start.
 
 const canvas = document.querySelector('.scene');
@@ -115,6 +116,8 @@ async function startWorld() {
       streetView: wide.matches, // desktop starts low and front-on in the lobby
     });
   } catch (err) {
+    sketch?.hide();
+    sketch = null;
     console.warn('WebGL unavailable, showing the plain page.', err);
     document.documentElement.classList.add('no-webgl');
     panels.forEach((p) => (p.hidden = false));
@@ -123,6 +126,8 @@ async function startWorld() {
   layout();
   world.goTo(current, { instant: true });
   canvas.classList.add('is-ready'); // fades in
+  sketch?.hide(); // ...as the pencil sketch fades out
+  sketch = null;
   if (new URLSearchParams(location.search).has('debug')) showDebug();
 }
 
@@ -197,6 +202,7 @@ function focusRect() {
 }
 
 function layout() {
+  sketch?.place(focusRect());
   if (!world) return;
   world.resize(window.innerWidth, window.innerHeight);
   world.setFocus(focusRect());
@@ -233,6 +239,7 @@ async function goTo(target, { instant = false } = {}) {
   const panel = panels[i];
   panel.hidden = false;
   if (world && !wide.matches) world.setFocus(focusRect()); // phone panels differ in height
+  if (!world) sketch?.place(focusRect());
   panelsEl.scrollTop = 0;
   if (!instant && !reducedMotion) {
     panel.classList.remove('is-entering');
@@ -279,26 +286,56 @@ new Navigator({
   step: (d) => goTo(current - d),
   jump: (where) => goTo(where === 'first' ? START : 0),
   isBusy: () => busy,
+  isZoomed: () => !!world?.zoomed,
   scrollerSelector: '.panels',
 });
 
-// ---------- Orbit: drag to look around ----------
+// ---------- Orbit: drag to look around; pinch to zoom (touch) ----------
 // Mouse: drag in any direction. Touch: sideways only, since vertical swipes change floors.
+// Two fingers pinch to zoom and pan; while zoomed in, one finger pans and swipes don't change
+// floors (pinch back out, or use the lift). Moving floors resets the zoom.
 let dragged = false;
 {
   let drag = null;
+  const touches = new Map(); // pointerId -> { x, y }
+  let pinch = null; // { dist, x, y }: the last two-finger spread and midpoint
+  const twoFinger = () => {
+    const [a, b] = [...touches.values()];
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !world) return;
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      canvas.setPointerCapture(e.pointerId);
+      if (touches.size === 2) {
+        drag = null; // a second finger: from now on it's a pinch
+        pinch = twoFinger();
+        dragged = true; // not a tap
+        return;
+      }
+      if (touches.size > 2) return;
+    }
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', moved: false };
     dragged = false;
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && world) {
+      if (touches.size !== 2) return;
+      const now = twoFinger();
+      world.zoomAt(now.dist / pinch.dist, now.x, now.y, now.x - pinch.x, now.y - pinch.y);
+      pinch = now;
+      return;
+    }
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
+    const pan = drag.touch && world.zoomed;
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 6) return;
-      if (drag.touch && Math.abs(dy) > Math.abs(dx)) {
+      if (drag.touch && !pan && Math.abs(dy) > Math.abs(dx)) {
         drag = null; // a vertical swipe: leave it to the floor navigation
         return;
       }
@@ -306,11 +343,20 @@ let dragged = false;
       canvas.setPointerCapture(e.pointerId);
       canvas.classList.add('is-dragging');
     }
-    world.orbitBy(dx, drag.touch ? 0 : dy);
+    if (pan) world.zoomAt(1, e.clientX, e.clientY, dx, dy);
+    else world.orbitBy(dx, drag.touch ? 0 : dy);
     drag.x = e.clientX;
     drag.y = e.clientY;
   });
   const end = (e) => {
+    touches.delete(e.pointerId);
+    if (pinch && touches.size < 2) {
+      pinch = null;
+      // The finger left behind carries on as a pan, from where it is now
+      const [[id, t] = []] = touches;
+      if (id != null) drag = { id, x: t.x, y: t.y, touch: true, moved: true };
+      return;
+    }
     if (!drag || e.pointerId !== drag.id) return;
     drag = null;
     canvas.classList.remove('is-dragging');
@@ -357,7 +403,11 @@ function showToast(text) {
 // Show the page first (panel, lift, paper), then load and build the world once it has painted.
 const t0 = performance.now();
 let readyMs = 0;
+// A pencil sketch of the tower holds its place on the paper while the world loads
+let sketch = createSketch(START);
+canvas.before(sketch.el);
 goTo(indexFromHash(), { instant: true });
+sketch?.place(focusRect());
 requestAnimationFrame(() =>
   setTimeout(async () => {
     await startWorld();

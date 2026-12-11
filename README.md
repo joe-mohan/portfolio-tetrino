@@ -19,6 +19,8 @@ Deep links use each floor's `id` from `floors.js`, e.g. `/#forza`, `/#riot`, `/#
   floor per gesture; scrolling up goes down. Floors are built on top as you arrive
 - Drag to look around (mouse: any direction; touch: sideways only). The camera stays in front of
   the two walls that open up
+- Touch: pinch to zoom in on a floor; while zoomed in, one finger pans and swipes don't change
+  floors (pinch back out or use the lift). Changing floors resets the zoom
 - `↓` `PageDown` `Space` go up, `↑` `PageUp` `Shift+Space` go down; `Home` back to the lobby, `End` to the roof
 - Lift buttons (fully keyboard accessible; the current floor is marked with `aria-current`)
 

@@ -16,10 +16,11 @@ export class Navigator {
    * @param {(delta: number) => void} o.step   move by +1 / -1
    * @param {(index: 'first'|'last') => void} o.jump
    * @param {() => boolean} o.isBusy
+   * @param {() => boolean} [o.isZoomed]  while true, swipes pan the zoomed view instead
    * @param {string} o.scrollerSelector  element that may scroll natively (e.g. the text panel on mobile)
    */
-  constructor({ step, jump, isBusy, scrollerSelector }) {
-    this.o = { step, jump, isBusy, scrollerSelector };
+  constructor({ step, jump, isBusy, isZoomed = () => false, scrollerSelector }) {
+    this.o = { step, jump, isBusy, isZoomed, scrollerSelector };
     window.addEventListener('wheel', this.#onWheel, { passive: false });
     window.addEventListener('keydown', this.#onKey);
     window.addEventListener('touchstart', this.#onTouchStart, { passive: true });
@@ -101,6 +102,10 @@ export class Navigator {
   };
 
   #onTouchStart = (e) => {
+    if (e.touches.length > 1) {
+      this.#touch = null; // a pinch, not a swipe
+      return;
+    }
     const scroller = this.#scroller(e.target);
     const scrollable = scroller && scroller.scrollHeight > scroller.clientHeight + 1;
     this.#touch = scrollable ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -112,6 +117,7 @@ export class Navigator {
     const dx = this.#touch.x - t.clientX;
     const dy = this.#touch.y - t.clientY;
     this.#touch = null;
+    if (e.touches.length > 0 || this.o.isZoomed()) return;
     if (Math.abs(dy) < 50 || Math.abs(dy) < Math.abs(dx)) return;
     if (!this.o.isBusy()) this.o.step(dy > 0 ? 1 : -1);
   };

@@ -30,6 +30,11 @@ const EL_MIN = 0.06; // about 6 degrees: street level
 const EL_MAX = 1.25; // about 72 degrees: nearly a plan view
 const ORBIT_SPEED = 0.006; // radians per CSS px dragged
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// Portrait screens (phones): a floor is framed by its width, which leaves it small with paper
+// above and below. Frame it closer, cropping just the outer wall corners.
+const PORTRAIT_FIT = 0.78; // share of the floor's width that must fit
+// Pinch zoom (touch): a 2D crop of the camera's view, so it costs nothing to draw.
+const MAX_ZOOM = 3;
 
 // Dramatic camera: each move between floors picks one of these shots at random (never the same
 // twice running). el = elevation, az = turn from the three-quarter view, m = framing margin
@@ -119,6 +124,7 @@ export class World {
     this.focus = { x: 0, y: 0, w: 1, h: 1 };
     this.view = { y: 0, span: 10, m: 1, w: 10, el: START_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
     this.orbit = { az: 0, el: 0 }; // the viewer's drag, added to the stop's own angle
+    this.lens = { z: 1, x: 0, y: 0 }; // the viewer's pinch zoom and pan (CSS px), on top of the shot
     this.index = -1;
     this.raycaster = new THREE.Raycaster();
 
@@ -298,6 +304,11 @@ export class World {
   }
 
   resize(w, h) {
+    if (w !== this.size.w || h !== this.size.h) {
+      // e.g. the phone turned: start from the shot. (Not on a resolution drop, which keeps the size.)
+      gsap.killTweensOf(this.lens);
+      Object.assign(this.lens, { z: 1, x: 0, y: 0 });
+    }
     this.size = { w, h };
     this.renderer.setSize(w, h, false);
     this.#applyCamera();
@@ -369,12 +380,15 @@ export class World {
     const VH = 2 * Math.max(cy, H - cy);
     const cam = this.camera;
     cam.aspect = VW / VH;
-    cam.setViewOffset(VW, VH, VW / 2 - cx, VH / 2 - cy, W, H);
+    // The pinch zoom scales that frame by z and shifts it by (x, y) on screen
+    const { z, x: lx, y: ly } = this.lens;
+    cam.setViewOffset(VW * z, VH * z, (VW / 2 - cx) * z - lx, (VH / 2 - cy) * z - ly, W, H);
     cam.updateProjectionMatrix();
 
     // Distance at which the content fills the focus rect (square pixels, so one scale for both axes)
     const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    const dist = Math.max(h / f.h, this.view.w / f.w) * (VH / (2 * tan)) * (this.view.zoom ?? 1);
+    const fit = this.index > 0 && f.h > f.w * 1.3 ? PORTRAIT_FIT : 1; // phones (not desktop's taller-than-wide gap); floors only, the roof shows the whole tower
+    const dist = Math.max(h / f.h, (this.view.w * fit) / f.w) * (VH / (2 * tan)) * (this.view.zoom ?? 1);
     this.materials.uniforms.uFogStart.value = Math.max(0, dist - 9); // fog starts just past the floor in view
 
     const target = new THREE.Vector3(0, this.view.y + (this.view.dy ?? 0), 0);
@@ -384,6 +398,34 @@ export class World {
     cam.lookAt(target);
     if (this.view.roll) cam.rotateZ(this.view.roll); // Dutch tilt
     this.needsRender = true;
+  }
+
+  /** True while the viewer has pinched in. */
+  get zoomed() {
+    return this.lens.z > 1.01;
+  }
+
+  /** Pinch zoom: scale by `factor` about the screen point (x, y), CSS px, then pan by (dx, dy). */
+  zoomAt(factor, x, y, dx = 0, dy = 0) {
+    gsap.killTweensOf(this.lens);
+    const { z, x: tx, y: ty } = this.lens;
+    const nz = clamp(z * factor, 1, MAX_ZOOM);
+    // Keep the point under the fingers under them: screen = z * unzoomed + shift
+    this.#setLens(nz, x - (nz * (x - tx)) / z + dx, y - (nz * (y - ty)) / z + dy);
+  }
+
+  /** Back to the shot as composed. */
+  resetZoom({ instant = false } = {}) {
+    gsap.killTweensOf(this.lens);
+    if (instant || this.reducedMotion) return this.#setLens(1, 0, 0);
+    gsap.to(this.lens, { z: 1, x: 0, y: 0, duration: 0.5, ease: 'power2.out', onUpdate: () => this.#applyCamera() });
+  }
+
+  #setLens(z, x, y) {
+    const { w, h } = this.size;
+    // The zoomed view always covers the canvas: no panning past its edges
+    Object.assign(this.lens, { z, x: clamp(x, (1 - z) * w, 0), y: clamp(y, (1 - z) * h, 0) });
+    this.#applyCamera();
   }
 
   /** Animate to a step. Resolves when the bricks and camera have settled. */
@@ -468,6 +510,7 @@ export class World {
     }
 
     const view = this.#viewFor(step);
+    if (this.zoomed) this.resetZoom({ instant: now });
     const focusY = this.materials.uniforms.uFocusY;
     gsap.killTweensOf([this.view, this.orbit, focusY]);
     if (now) focusY.value = this.#floorY(step);
@@ -522,7 +565,7 @@ export class World {
 
   dispose() {
     this.renderer.setAnimationLoop(null);
-    gsap.killTweensOf([this.view, this.materials.uniforms.uCut]);
+    gsap.killTweensOf([this.view, this.lens, this.materials.uniforms.uCut]);
     for (const g of this.groups.map.values()) gsap.killTweensOf(g);
     this.pieces.dispose();
     const geometries = new Set();
