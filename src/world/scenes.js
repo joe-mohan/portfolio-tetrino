@@ -129,7 +129,7 @@ export const scenes = {
       a.put(P.plant(true), 5, -5, { shadow: 0.6 });
       a.put(P.plant(), -5.2, -5.2, { shadow: 0.45 });
       // Contact signs by the entrance: click to open (links in floors.js `contact`)
-      [['linkedin', 2.4], ['github', 3.6], ['email', 4.8]].forEach(([kind, x], i) => {
+      [['linkedin', 2.4], ['github', 3.6]].forEach(([kind, x], i) => {
         a.put(P.contactSign(kind), x, 4.3 - i * 0.35, { rot: 0.35, tag: kind, shadow: 0.4 });
       });
     },

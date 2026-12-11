@@ -616,11 +616,6 @@ const ICONS = {
     px: { w: '#ffffff' },
     rows: ['........', '.w....w.', '.ww..ww.', '.wwwwww.', '.w.ww.w.', '.wwwwww.', '..wwww..', '........'],
   },
-  email: {
-    bg: '#f4f1ea',
-    px: { r: '#c8553d' },
-    rows: ['........', 'rrrrrrrr', 'rr....rr', 'r.r..r.r', 'r..rr..r', 'r......r', 'rrrrrrrr', '........'],
-  },
 };
 
 /** A signpost with a pixel-art icon panel (1 x 1) facing +z, top at about 1.9. */
