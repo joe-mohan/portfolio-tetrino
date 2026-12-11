@@ -61,7 +61,10 @@ const panels = floors.map((f, i) => {
       section.append(row);
     }
     const more = el('button', { type: 'button', class: 'more', 'aria-expanded': 'false', 'aria-controls': section.id }, 'More +');
-    more.addEventListener('click', () => setOpen(section, !section.classList.contains('is-open')));
+    more.addEventListener('click', () => {
+      moreOpen = !section.classList.contains('is-open');
+      setOpen(section, moreOpen);
+    });
     row.append(more);
   }
   if (f.titleBlock) {
@@ -92,6 +95,10 @@ const floorButtons = floors.map((f, i) => {
 });
 upBtn.addEventListener('click', () => goTo(current - 1));
 downBtn.addEventListener('click', () => goTo(current + 1));
+
+// Phones: "More" stays open (or closed) as you move between floors, until it's toggled again.
+// Floors without a More button (the lobby, the roof) just skip it and keep the choice.
+let moreOpen = false;
 
 function setOpen(section, open) {
   section.classList.toggle('is-open', open);
@@ -237,6 +244,7 @@ async function goTo(target, { instant = false } = {}) {
     setOpen(panels[prev], false);
   }
   const panel = panels[i];
+  if (panel.querySelector('.more')) setOpen(panel, moreOpen);
   panel.hidden = false;
   if (world && !wide.matches) world.setFocus(focusRect()); // phone panels differ in height
   if (!world) sketch?.place(focusRect());

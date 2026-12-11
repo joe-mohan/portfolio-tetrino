@@ -30,9 +30,12 @@ const EL_MIN = 0.06; // about 6 degrees: street level
 const EL_MAX = 1.25; // about 72 degrees: nearly a plan view
 const ORBIT_SPEED = 0.006; // radians per CSS px dragged
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-// Portrait screens (phones): a floor is framed by its width, which leaves it small with paper
-// above and below. Frame it closer, cropping just the outer wall corners.
-const PORTRAIT_FIT = 0.78; // share of the floor's width that must fit
+// Portrait screens (phones): fit the floor's walls exactly, just inside the screen's sides, rather
+// than the rough fit used on wider screens (which leaves a floor small, with paper above and below).
+const PORTRAIT_MARGIN = 8; // CSS px between the walls and each side of the screen
+const _right = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _p = new THREE.Vector3();
 // Pinch zoom (touch): a 2D crop of the camera's view, so it costs nothing to draw.
 const MAX_ZOOM = 3;
 
@@ -387,17 +390,51 @@ export class World {
 
     // Distance at which the content fills the focus rect (square pixels, so one scale for both axes)
     const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    const fit = this.index > 0 && f.h > f.w * 1.3 ? PORTRAIT_FIT : 1; // phones (not desktop's taller-than-wide gap); floors only, the roof shows the whole tower
-    const dist = Math.max(h / f.h, (this.view.w * fit) / f.w) * (VH / (2 * tan)) * (this.view.zoom ?? 1);
+    const focal = VH / (2 * tan); // px per unit at distance 1
+    const target = new THREE.Vector3(0, this.view.y + (this.view.dy ?? 0), 0);
+    let dist;
+    if (this.index > 0 && f.h > f.w * 1.3) {
+      // Phones (not desktop's taller-than-wide gap); floors only, the roof shows the whole tower.
+      // Framed from the shot's own angle, not the viewer's drag, so turning doesn't change the zoom.
+      // Shots that pull back (zoom over 1) stay fitted; close-ups still go closer.
+      dist = this.#fitFloor(target, START_AZ + this.view.az, this.view.el, focal, f) * Math.min(1, this.view.zoom ?? 1);
+    } else {
+      dist = Math.max(h / f.h, this.view.w / f.w) * focal * (this.view.zoom ?? 1);
+    }
     this.materials.uniforms.uFogStart.value = Math.max(0, dist - 9); // fog starts just past the floor in view
 
-    const target = new THREE.Vector3(0, this.view.y + (this.view.dy ?? 0), 0);
     const a = START_AZ + az;
     _dir.set(Math.cos(el) * Math.cos(a), Math.sin(el), Math.cos(el) * Math.sin(a));
     cam.position.copy(target).addScaledVector(_dir, dist);
     cam.lookAt(target);
     if (this.view.roll) cam.rotateZ(this.view.roll); // Dutch tilt
     this.needsRender = true;
+  }
+
+  /**
+   * The camera distance at which the floor in view (its slab and walls: the box 14 x 5 x 14 at
+   * the step's level) fits the focus rect, PORTRAIT_MARGIN px inside its sides, seen from (a, el).
+   * Exact for perspective: a point p (from the target) lands |p.right| * focal / (dist - p.dir) px
+   * off centre, so each corner needs dist >= p.dir + |p.right| * focal / half-width (and the same
+   * for height).
+   */
+  #fitFloor(target, a, el, focal, f) {
+    const { W, floors, FLOOR_H } = this.layout;
+    const { baseY } = floors[this.index - 1];
+    _dir.set(Math.cos(el) * Math.cos(a), Math.sin(el), Math.cos(el) * Math.sin(a)); // target -> camera
+    _right.set(0, 1, 0).cross(_dir).normalize();
+    _up.copy(_dir).cross(_right);
+    const halfW = Math.max(40, f.w / 2 - PORTRAIT_MARGIN);
+    const halfH = Math.max(40, f.h / 2 - PORTRAIT_MARGIN);
+    let dist = 0;
+    for (const x of [-W / 2, W / 2])
+      for (const y of [baseY, baseY + FLOOR_H])
+        for (const z of [-W / 2, W / 2]) {
+          _p.set(x, y, z).sub(target);
+          const depth = _p.dot(_dir);
+          dist = Math.max(dist, depth + (Math.abs(_p.dot(_right)) * focal) / halfW, depth + (Math.abs(_p.dot(_up)) * focal) / halfH);
+        }
+    return dist;
   }
 
   /** True while the viewer has pinched in (not while it eases back out: drags turn the tower then). */
