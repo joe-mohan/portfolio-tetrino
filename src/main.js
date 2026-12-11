@@ -307,6 +307,11 @@ let dragged = false;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !world) return;
     if (e.pointerType === 'touch') {
+      if (e.isPrimary) {
+        // The first finger of a new gesture: forget any finger whose lift was never reported
+        touches.clear();
+        pinch = null;
+      }
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       canvas.setPointerCapture(e.pointerId);
       if (touches.size === 2) {
@@ -352,6 +357,13 @@ let dragged = false;
     touches.delete(e.pointerId);
     if (pinch && touches.size < 2) {
       pinch = null;
+      // Pinched nearly all the way out: snap back to the shot, so one finger turns the tower again
+      // (rather than panning a view that's barely zoomed)
+      if (world.lens.z < 1.15) {
+        world.resetZoom();
+        if (touches.size) drag = null; // the finger left behind waits to be lifted
+        return;
+      }
       // The finger left behind carries on as a pan, from where it is now
       const [[id, t] = []] = touches;
       if (id != null) drag = { id, x: t.x, y: t.y, touch: true, moved: true };

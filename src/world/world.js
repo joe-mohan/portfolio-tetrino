@@ -400,9 +400,9 @@ export class World {
     this.needsRender = true;
   }
 
-  /** True while the viewer has pinched in. */
+  /** True while the viewer has pinched in (not while it eases back out: drags turn the tower then). */
   get zoomed() {
-    return this.lens.z > 1.01;
+    return this.lens.z > 1.01 && !gsap.isTweening(this.lens);
   }
 
   /** Pinch zoom: scale by `factor` about the screen point (x, y), CSS px, then pan by (dx, dy). */
