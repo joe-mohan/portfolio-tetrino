@@ -1,0 +1,537 @@
+import * as THREE from 'three';
+import gsap from 'gsap';
+import { Groups, hooks } from './groups.js';
+import { PieceSystem } from './pieces.js';
+import { buildTower } from './building.js';
+import { createMaterials, PAPER } from './materials.js';
+import { Lighting } from './lighting.js';
+import { Weather } from './weather.js';
+
+
+import { applyBlocks } from './palettes.js';
+import { buildScenes } from './exhibit.js';
+
+
+// Perspective camera orbiting the tower's axis. Start pose: a three-quarter view from +x/+z.
+const FOV = 30; // degrees, vertical. Narrow-ish keeps the drawing feel without distortion.
+const START_AZ = Math.PI / 4; // around y, from +x towards +z
+// Lobby on desktop: low and nearly front-on to the HELLO wall, like walking up to the building
+const STREET_EL = 0.2; // about 11 degrees
+const STREET_AZ = 0.6; // turned about 34 degrees towards +z
+const START_EL = 0.6; // about 34 degrees above the horizon
+// Opening shot on the roof stop: low and close, looking up the tower, cropping its top and base.
+// Set HERO_VIEW to false to frame the whole tower from the normal angle instead.
+const HERO_VIEW = true;
+const HERO_EL = 0.2; // about 11 degrees: low, looking up
+const HERO_CROP = 0.7; // share of the tower's height in frame (the base is cropped, the crane kept)
+// Orbit limits keep the camera in front of the two walls that open up (+x and +z).
+const AZ_LIMIT = 0.7; // +-40 degrees
+const EL_MIN = 0.06; // about 6 degrees: street level
+const EL_MAX = 1.25; // about 72 degrees: nearly a plan view
+const ORBIT_SPEED = 0.006; // radians per CSS px dragged
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// Dramatic camera: each move between floors picks one of these shots at random (never the same
+// twice running). el = elevation, az = turn from the three-quarter view, m = framing margin
+// (framing), zoom = camera distance (under 1 is a close-up), dy = aim above / below the floor's
+// middle (negative looks at the props), roll = camera tilt in radians.
+// Each move goes straight from one shot to the next. Set DRAMATIC_CAMERA to false for the steady view.
+const DRAMATIC_CAMERA = true;
+const SHOTS = [
+  { el: 0.5, az: 0, m: 1.1, roll: 0, zoom: 1.25, dy: 0 }, // three-quarter
+  { el: 0.18, az: -0.45, m: 1, roll: 0, zoom: 0.92, dy: -0.6 }, // low close-up from the left
+  { el: 0.18, az: 0.45, m: 1, roll: 0, zoom: 0.92, dy: -0.6 }, // low close-up from the right
+  { el: 0.1, az: 0.12, m: 1, roll: 0, zoom: 0.85, dy: -0.6 }, // worm's-eye, across the floor
+  { el: 0.22, az: -0.22, m: 1, roll: 0.08, zoom: 1.0, dy: -0.4 }, // Dutch tilt, low
+  { el: 0.3, az: 0.66, m: 1, roll: -0.05, zoom: 0.96, dy: -0.4 }, // tight side-on corner, slight tilt
+];
+const _dir = new THREE.Vector3();
+/** True if the object and all its parents are visible (another scene variant may be hidden). */
+const shown = (o) => {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
+};
+// Transition pacing (seconds): how long a group of pieces takes to clear or build, and the camera move
+const PIECE_TIME = 1.1; // one group (a floor's front walls, or its slab and back walls)
+const CAMERA_TIME = 1.4;
+// A one-floor move (two groups) goes one group after the other so nothing clips. Anything
+// bigger is one quick transition: every group moves at once, alongside the camera.
+
+/**
+ * The 3D tower. Framework-agnostic: give it a canvas and the floors ({ scene, underground }), then call
+ * goTo(step), resize(w, h) and setFocus(rect). Step 0 shows the whole tower;
+ * step n opens floor n (counting from the top). orbitBy(dx, dy) for dragging.
+ */
+export class World {
+  constructor(canvas, floorDefs, { reducedMotion = false, streetView = false, light = 'mist', blocks = 'paper' } = {}) {
+    this.streetView = streetView;
+    this.reducedMotion = reducedMotion;
+    const t0 = performance.now();
+    const pixelRatio = Math.min(window.devicePixelRatio, 2);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setClearColor(PAPER);
+    const mark = (k) => (this.timings[k] = Math.round(performance.now() - t0));
+    this.timings = {};
+    mark('context');
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 600);
+
+    this.materials = createMaterials(pixelRatio);
+    const phone = Math.min(window.screen.width, window.screen.height) < 700;
+    this.lighting = new Lighting(this.renderer, this.scene, this.materials.uniforms, { small: phone });
+    this.weather = new Weather(this.scene, this.materials.uniforms, { small: phone });
+    this.setWeather(light);
+    applyBlocks(this.materials.uniforms, blocks);
+    mark('materials');
+    this.groups = new Groups();
+    this.pieces = new PieceSystem(this.groups);
+    this.props = []; // watercolour props, for picking
+    this.idle = []; // per-frame idle animations (t in seconds)
+    this.live = []; // animations on a floor ({ y, fn }), run while it's in view (stage.js live())
+    this.textures = new Map();
+    this.pendingTextures = []; // screenshots waiting to load (#pumpTextures)
+    this.loadingTextures = 0;
+    this.ctx = {
+      root: this.scene,
+      groups: this.groups,
+      pieces: this.pieces,
+      materials: this.materials,
+      props: this.props,
+      idle: this.idle,
+      live: this.live,
+      texture: (url, y) => this.#texture(url, y),
+      logo: (url, aspect, y) => this.#logo(url, aspect, y),
+    };
+    this.layout = buildTower(this.ctx, floorDefs);
+    buildScenes(this.ctx, this.layout.floors);
+    mark('tower');
+    this.scene.add(this.pieces.build(this.materials));
+    this.groups.prepare();
+    this.groups.update(true);
+    this.pieces.flush();
+    this.#precompile();
+    this.buildMs = performance.now() - t0;
+    mark('pieces');
+
+    this.size = { w: 1, h: 1 };
+    this.focus = { x: 0, y: 0, w: 1, h: 1 };
+    this.view = { y: 0, span: 10, m: 1, w: 10, el: START_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
+    this.orbit = { az: 0, el: 0 }; // the viewer's drag, added to the stop's own angle
+    this.index = -1;
+    this.raycaster = new THREE.Raycaster();
+
+    // Draw only when something changed: a transition, the camera, or the roof's sky (which
+    // drifts). A still view costs nothing, which saves battery on phones.
+    this.needsRender = true;
+    this.pixelRatio = pixelRatio;
+    hooks.requestRender = () => (this.needsRender = true);
+    this.frameTimes = [];
+    const clock = new THREE.Clock();
+    const sky = this.groups.group('sky');
+    let last = 0;
+    this.renderer.setAnimationLoop((now) => {
+      if (sky && sky.progress < 1) {
+        if (!this.reducedMotion) for (const f of this.idle) f(clock.getElapsedTime());
+        this.needsRender = true;
+      }
+      if (this.weather.animated) {
+        // Rain and snow keep the picture moving (held still with reduced motion)
+        this.weather.update(this.reducedMotion ? 0 : clock.getElapsedTime(), this.view.y);
+        if (!this.reducedMotion) this.needsRender = true;
+      }
+      if (!this.reducedMotion && this.live.length) {
+        const y = this.materials.uniforms.uFocusY.value;
+        const t = clock.getElapsedTime();
+        for (const a of this.live) if (Math.abs(a.y - y) < 1 && a.fn(t)) this.needsRender = true;
+      }
+      if (this.groups.update()) this.needsRender = true;
+      this.pieces.flush();
+      if (!this.needsRender) {
+        last = 0;
+        return;
+      }
+      this.needsRender = false;
+      this.lighting.render(this.view.y);
+      this.renderer.render(this.scene, this.camera);
+      this.frames = (this.frames ?? 0) + 1;
+      if (last) this.#adaptResolution(now - last);
+      last = now;
+    });
+  }
+
+  /**
+   * If continuous animation runs slowly (median frame over ~24 ms), drop the pixel ratio a step,
+   * down to 1. Only frames drawn back to back count, so a still view never triggers it.
+   */
+  #adaptResolution(dt) {
+    if (this.pixelRatio <= 1) return;
+    this.frameTimes.push(dt);
+    if (this.frameTimes.length < 45) return;
+    const sorted = this.frameTimes.sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1];
+    this.frameTimes = [];
+    if (median < 24) return;
+    this.pixelRatio = Math.max(1, Math.round(this.pixelRatio * 0.75 * 4) / 4);
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.materials.uniforms.uPx.value = this.pixelRatio;
+    this.resize(this.size.w, this.size.h);
+  }
+
+  /**
+   * A site screenshot as a texture (one per URL). Screens show dark until it arrives. Images don't
+   * load straight away: once the first stop is shown they load a few at a time, the floor you're
+   * on first, then outwards (#pumpTextures), so they never hold up the page.
+   */
+  #texture(url, y = 0) {
+    if (!this.textures.has(url)) {
+      const tex = new THREE.Texture();
+      tex.userData.ready = { value: 0 };
+      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      this.textures.set(url, tex);
+      const load = (done) =>
+        new THREE.ImageLoader().load(
+          url,
+          (img) => {
+            tex.image = img;
+            tex.needsUpdate = true;
+            this.#ready(tex);
+            done();
+          },
+          undefined,
+          done,
+        );
+      this.pendingTextures.push({ url, y, load });
+      this.#pumpTextures();
+    } else {
+      // Shown on another floor too: load by whichever is nearer
+      const p = this.pendingTextures.find((q) => q.url === url);
+      if (p) p.y = Math.min(p.y, y);
+    }
+    return this.textures.get(url);
+  }
+
+  #pumpTextures() {
+    if (!(this.index >= 0)) return; // not started (index is unset while the constructor builds): the first goTo() starts loading
+    const here = this.materials.uniforms.uFocusY.value;
+    while (this.loadingTextures < 3 && this.pendingTextures.length) {
+      this.pendingTextures.sort((a, b) => Math.abs(a.y - here) - Math.abs(b.y - here));
+      const { load } = this.pendingTextures.shift();
+      this.loadingTextures++;
+      load(() => {
+        this.loadingTextures--;
+        this.#pumpTextures();
+      });
+    }
+  }
+
+  #ready(tex) {
+    tex.userData.ready.value = 1;
+    for (const f of tex.userData.onReady ?? []) f(); // e.g. scrolling screens sizing their window
+    this.needsRender = true;
+  }
+
+  /**
+   * A logo (SVG) drawn into a canvas at a fixed size, so any SVG works (some have no width or
+   * height of their own). Transparent where the artwork is.
+   */
+  #logo(url, aspect, y = 0) {
+    if (!this.textures.has(url)) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = Math.round(1024 / aspect);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.userData.ready = { value: 0 };
+      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      // Loads with the screenshots (#pumpTextures), after the page is up
+      const load = (done) => {
+        const img = new Image();
+        img.onload = () => {
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          tex.needsUpdate = true;
+          this.#ready(tex);
+          done();
+        };
+        img.onerror = done;
+        img.src = url;
+      };
+      this.textures.set(url, tex);
+      this.pendingTextures.push({ url, y, load });
+      this.#pumpTextures();
+    }
+    return this.textures.get(url);
+  }
+
+  /**
+   * Compiles every shader now, including those of props that are hidden until their floor is
+   * visited (screens, logos), so the first visit doesn't stutter while one compiles.
+   */
+  #precompile() {
+    const hidden = [];
+    this.scene.traverse((o) => {
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+    });
+    this.renderer.compile(this.scene, this.camera);
+    for (const o of hidden) o.visible = false;
+  }
+
+  /** Switches the lighting and weather (a preset name from lighting.js). */
+  setWeather(name) {
+    const preset = this.lighting.set(name);
+    this.weather.set(preset.particles ?? null);
+    this.weather.update(0, this.view?.y ?? 0);
+    this.needsRender = true;
+  }
+
+  /** Height of the floor surface at a step (the roof for step 0): where the light centres. */
+  #floorY(step) {
+    const { floors, FLOOR_H } = this.layout;
+    return step === 0 ? floors[0].baseY + FLOOR_H + 1 : floors[step - 1].baseY + 1;
+  }
+
+  get steps() {
+    return this.layout.floors.length + 1;
+  }
+
+  resize(w, h) {
+    this.size = { w, h };
+    this.renderer.setSize(w, h, false);
+    this.#applyCamera();
+  }
+
+  /** The screen rectangle (CSS px) the building should be centred in, clear of the UI. */
+  setFocus(rect) {
+    this.focus = rect;
+    this.#applyCamera();
+  }
+
+  #targetsFor(step) {
+    const t = { roof: step >= 1 ? 1 : 0 };
+    this.layout.floors.forEach((_, i) => {
+      t[`f${i}-front`] = step >= i + 1 ? 1 : 0;
+      t[`f${i}-rest`] = step > i + 1 ? 1 : 0;
+    });
+    t['ground-cut'] = this.#isUnderground(step) ? 1 : 0;
+    t.sky = step === 0 ? 0 : 1; // the sky finale only shows on the roof
+    return t;
+  }
+
+  #isUnderground(step) {
+    return step > 0 && !!this.layout.floors[step - 1].underground;
+  }
+
+  /** What to frame: centre height, vertical extent, margin, width, and camera elevation. */
+  #viewFor(step) {
+    const { W, totalH, floors, FLOOR_H } = this.layout;
+    if (step === 0) {
+      if (HERO_VIEW) return { y: totalH * (1 - HERO_CROP / 2), span: totalH * HERO_CROP, m: 1.02, w: W, el: HERO_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
+      return { y: totalH / 2, span: totalH, m: 1.08, w: W * Math.SQRT2 * 1.15, el: START_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
+    }
+    const f = floors[step - 1];
+    if (f.lobby && this.streetView) {
+      return { y: f.baseY + FLOOR_H / 2, span: FLOOR_H, m: 1, w: W * 0.95, el: STREET_EL, az: STREET_AZ, roll: 0, zoom: 1, dy: 0 };
+    }
+    return { y: f.baseY + FLOOR_H / 2, span: FLOOR_H, m: 1.15, w: W * Math.SQRT2 * 1.1, el: START_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
+  }
+
+  #pickShot() {
+    let i;
+    do i = Math.floor(Math.random() * SHOTS.length);
+    while (i === this.lastShot);
+    this.lastShot = i;
+    return SHOTS[i];
+  }
+
+  /** Drag to look around (CSS px). Limited so the open walls always face the camera. */
+  orbitBy(dx, dy) {
+    this.orbit.az = clamp(this.orbit.az + dx * ORBIT_SPEED, -AZ_LIMIT - this.view.az, AZ_LIMIT - this.view.az);
+    this.orbit.el = clamp(this.orbit.el + dy * ORBIT_SPEED, EL_MIN - this.view.el, EL_MAX - this.view.el);
+    this.#applyCamera();
+  }
+
+  #applyCamera() {
+    const { w: W, h: H } = this.size;
+    const f = this.focus;
+    const az = clamp(this.view.az + this.orbit.az, -AZ_LIMIT, AZ_LIMIT);
+    const el = clamp(this.view.el + this.orbit.el, EL_MIN, EL_MAX);
+    // Height on screen of a box `span` tall with a square footprint W wide, seen from elevation el
+    const h = (this.view.span * Math.cos(el) + this.layout.W * Math.SQRT2 * Math.sin(el)) * this.view.m;
+
+    // Put the target at the centre of the focus rect (clear of the UI): render the canvas as a
+    // window into a larger virtual frame that is centred on the focus rect.
+    const cx = f.x + f.w / 2;
+    const cy = f.y + f.h / 2;
+    const VW = 2 * Math.max(cx, W - cx);
+    const VH = 2 * Math.max(cy, H - cy);
+    const cam = this.camera;
+    cam.aspect = VW / VH;
+    cam.setViewOffset(VW, VH, VW / 2 - cx, VH / 2 - cy, W, H);
+    cam.updateProjectionMatrix();
+
+    // Distance at which the content fills the focus rect (square pixels, so one scale for both axes)
+    const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const dist = Math.max(h / f.h, this.view.w / f.w) * (VH / (2 * tan)) * (this.view.zoom ?? 1);
+    this.materials.uniforms.uFogStart.value = Math.max(0, dist - 9); // fog starts just past the floor in view
+
+    const target = new THREE.Vector3(0, this.view.y + (this.view.dy ?? 0), 0);
+    const a = START_AZ + az;
+    _dir.set(Math.cos(el) * Math.cos(a), Math.sin(el), Math.cos(el) * Math.sin(a));
+    cam.position.copy(target).addScaledVector(_dir, dist);
+    cam.lookAt(target);
+    if (this.view.roll) cam.rotateZ(this.view.roll); // Dutch tilt
+    this.needsRender = true;
+  }
+
+  /** Animate to a step. Resolves when the bricks and camera have settled. */
+  goTo(step, { instant = false } = {}) {
+    const first = this.index < 0;
+    const prev = this.index;
+    this.index = step;
+    const now = instant || first || this.reducedMotion;
+    const promises = [];
+
+    // The floor being opened drops its props in; the one being closed lifts them out (groups.js)
+    hooks.arriving = !now && step > 0 && step !== prev ? `f${step - 1}-rest` : null;
+    hooks.leaving = !now && prev > 0 && step !== prev ? `f${prev - 1}-rest` : null;
+    hooks.reducedMotion = this.reducedMotion;
+
+    const changes = [];
+    for (const [name, value] of Object.entries(this.#targetsFor(step))) {
+      const g = this.groups.group(name);
+      if (!g) continue;
+      gsap.killTweensOf(g);
+      if (g.progress === value) continue;
+      if (now) {
+        g.progress = value;
+        g.dirty = true;
+      } else {
+        changes.push({ g, value });
+      }
+    }
+
+    // One group after another, so pieces never pass through ones already placed: clearing goes
+    // top-down, building goes bottom-up. Moves of more than one floor are one quick transition
+    // with every group at once. Groups without pieces (props
+    // that only fade, the sky) run alongside.
+    const hasPieces = (g) => g.items.some((it) => !it.early);
+    // Building starts from each group's lowest row (a floor's slab before its front walls);
+    // clearing starts from the top (and of two groups with the same top, the one sitting higher).
+    const removing = changes.filter((c) => c.value === 1).sort((a, b) => b.g.top - a.g.top || b.g.bottom - a.g.bottom);
+    const rebuilding = changes.filter((c) => c.value === 0).sort((a, b) => a.g.bottom - b.g.bottom || a.g.top - b.g.top);
+    for (const list of [removing, rebuilding]) {
+      const seq = list.filter((c) => hasPieces(c.g));
+      const together = seq.length > 2; // more than one floor: all at once
+      const slot = (i) => (together ? 0 : i);
+      const dur = PIECE_TIME;
+      list.forEach(({ g, value }) => {
+        const k = seq.findIndex((c) => c.g === g);
+        const i = k < 0 ? -1 : slot(k);
+        promises.push(
+          new Promise((resolve) => {
+            gsap.to(g, {
+              progress: value,
+              duration: dur,
+              delay: i < 0 ? 0 : i * dur,
+              ease: 'none',
+              onUpdate: () => (g.dirty = true),
+              onComplete: resolve,
+            });
+          }),
+        );
+      });
+    }
+
+    // Basement: dissolve the front of the site and show the soil section
+    const cut = this.materials.uniforms.uCut;
+    const cutTo = this.#isUnderground(step) ? 1 : 0;
+    gsap.killTweensOf(cut);
+    this.needsRender = true;
+    if (now) cut.value = cutTo;
+    else if (cut.value !== cutTo) {
+      promises.push(
+        new Promise((resolve) => {
+          // Opening waits for the basement's own front walls to clear, so they don't show through.
+          gsap.to(cut, {
+            value: cutTo,
+            duration: 0.8,
+            delay: cutTo ? 0.6 : 0,
+            ease: 'power2.inOut',
+            onUpdate: () => (this.needsRender = true),
+            onComplete: resolve,
+          });
+        }),
+      );
+    }
+
+    const view = this.#viewFor(step);
+    const focusY = this.materials.uniforms.uFocusY;
+    gsap.killTweensOf([this.view, this.orbit, focusY]);
+    if (now) focusY.value = this.#floorY(step);
+    else gsap.to(focusY, { value: this.#floorY(step), duration: CAMERA_TIME, ease: 'power3.inOut' });
+    if (now) {
+      Object.assign(this.view, view);
+      this.#applyCamera();
+    } else {
+      const f = step > 0 ? this.layout.floors[step - 1] : null;
+      const dramatic = DRAMATIC_CAMERA && f && !(f.lobby && this.streetView);
+      if (dramatic) Object.assign(view, this.#pickShot());
+      const update = () => this.#applyCamera();
+      // The viewer's own drag eases out, so each shot lands as composed
+      gsap.to(this.orbit, { az: 0, el: 0, duration: CAMERA_TIME, ease: 'power3.inOut', onUpdate: update });
+      promises.push(
+        new Promise((resolve) => {
+          gsap.to(this.view, {
+            ...view,
+            duration: CAMERA_TIME,
+            delay: step > prev ? 0.15 : 0,
+            ease: 'power3.inOut',
+            onUpdate: update,
+            onComplete: resolve,
+          });
+        }),
+      );
+    }
+    // Screenshots: start loading (or re-prioritise) around the stop we're heading to
+    const y = focusY.value;
+    focusY.value = this.#floorY(step);
+    this.#pumpTextures();
+    focusY.value = y;
+    return Promise.all(promises);
+  }
+
+  /** Returns the tag of the visible prop under a screen point, if it has one. */
+  pick(clientX, clientY) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const targets = [...this.pieces.meshes.filter((m) => !m.userData.glass), ...this.props];
+    for (const hit of this.raycaster.intersectObjects(targets, false)) {
+      if (hit.object.isInstancedMesh) {
+        if (hit.object.userData.records[hit.instanceId].hidden) continue;
+        return null; // a wall is in the way
+      }
+      if (hit.object.userData.hidden || !shown(hit.object)) continue;
+      return hit.object.userData.tag ?? null;
+    }
+    return null;
+  }
+
+  dispose() {
+    this.renderer.setAnimationLoop(null);
+    gsap.killTweensOf([this.view, this.materials.uniforms.uCut]);
+    for (const g of this.groups.map.values()) gsap.killTweensOf(g);
+    this.pieces.dispose();
+    const geometries = new Set();
+    this.scene.traverse((o) => o.geometry && !o.isInstancedMesh && geometries.add(o.geometry));
+    for (const g of geometries) g.dispose();
+    this.materials.dispose();
+    for (const t of this.textures.values()) t.dispose();
+    this.lighting.dispose();
+    this.weather.dispose();
+    this.renderer.dispose();
+  }
+}

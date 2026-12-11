@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Joseph Mohan — Senior Full-Stack Developer</title>
+  <meta name="description" content="Joseph Mohan, Senior Full-Stack Developer building web platforms for game studios and esports brands.">
+  <meta name="theme-color" content="#eceeec">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- Link previews (Slack, LinkedIn, X...). Once deployed, make og:image an absolute URL
+       (https://your-domain/og.jpg) and add og:url: some sites ignore relative ones. -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Joseph Mohan — Senior Full-Stack Developer">
+  <meta property="og:description" content="A portfolio you take the lift through: each floor of a tetromino tower is a project, built as you arrive.">
+  <meta property="og:image" content="/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A white architectural model of a tower built from tetrominoes, beside a blueprint title card reading Joseph Mohan, Senior Full-Stack Developer.">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <a class="skip-link" href="#panels">Skip to content</a>
+  <canvas class="scene" aria-hidden="true"></canvas>
+
+  <nav class="lift" aria-label="Floors">
+    <div class="lift-display" aria-hidden="true">
+      <span class="lift-arrow"></span><span class="lift-current">R</span>
+    </div>
+    <button type="button" class="lift-step" data-step="-1" aria-label="Up one floor">▲</button>
+    <ol class="lift-floors"></ol>
+    <button type="button" class="lift-step" data-step="1" aria-label="Down one floor">▼</button>
+  </nav>
+
+  <main class="panels" id="panels">
+    <noscript>
+      <section class="panel noscript">
+        <h1>Joseph Mohan</h1>
+        <p>Senior Full-Stack Developer. I build web platforms for game studios and esports brands, from interactive frontends to APIs and cloud infrastructure.</p>
+        <p>This portfolio is an interactive 3D tower and needs JavaScript. In the meantime:</p>
+        <div class="links">
+          <a href="https://www.linkedin.com/in/josephmohan">LinkedIn ↗</a>
+          <a href="https://github.com/skru">GitHub ↗</a>
+          <a href="mailto:joe.t.mohan@gmail.com">Email ✉</a>
+        </div>
+      </section>
+    </noscript>
+  </main>
+
+  <p class="sr-only" aria-live="polite" id="announcer"></p>
+  <div class="toast" role="status" id="toast"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

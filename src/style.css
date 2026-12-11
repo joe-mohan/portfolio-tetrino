@@ -1,0 +1,508 @@
+:root {
+  /* The drawing is always on light paper, so the page stays light too (dark mode: see README). */
+  color-scheme: light;
+  --paper: #f3efe6;
+  --ink: #2a2622;
+  --text: #2a2622;
+  --muted: #6b655c;
+  --accent: #d13639;
+  --pencil: #8f8a82;
+  --sheet: #f8f5ee; /* solid paper for labels over the drawing */
+  --shadow: 0 10px 40px rgba(42, 38, 34, 0.12);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  background: var(--paper);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.scene {
+  opacity: 0; /* fades in once the world has built (main.js adds .is-ready) */
+  transition: opacity 0.7s ease;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.scene.is-ready { opacity: 1; }
+.scene.is-dragging { cursor: grabbing; }
+
+/* Paper grain over the drawing, under the UI */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.5;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.4  0 0 0 0 0.33  0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.no-webgl body::after { display: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Text panels: drawing-sheet labels ----------
+   Solid paper, square corners, an ink border with a thin outer frame (like a sheet border), and
+   a header strip with the floor name and its level as the sheet number. */
+.panels {
+  position: fixed;
+  z-index: 2;
+  pointer-events: none;
+}
+.panel {
+  pointer-events: auto;
+  background: var(--sheet);
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 0 0 4px var(--sheet), 0 0 0 5px var(--pencil);
+  padding: 0 24px 22px;
+}
+.panel--title { padding-top: 22px; }
+.panel[hidden] { display: none; }
+.panel.is-entering { animation: panel-in 0.6s cubic-bezier(.2, .7, .2, 1) 0.35s both; }
+@keyframes panel-in { from { opacity: 0; transform: translateY(14px); } }
+
+.panel-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: stretch;
+  margin: 0 -24px 20px;
+  border-bottom: 1px solid var(--ink);
+}
+.panel-head .kicker {
+  margin: 0;
+  padding: 10px 24px;
+  align-self: center;
+}
+.sheet {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  border-left: 1px solid var(--ink);
+  background: color-mix(in srgb, var(--accent, var(--pencil)) 45%, var(--sheet));
+  font: 700 1rem/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink);
+}
+
+.kicker {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.panel h1, .panel h2 {
+  margin: 0 0 12px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.panel h1 { font-size: clamp(2rem, 4vw, 2.8rem); }
+.panel h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
+.panel h1:focus, .panel h2:focus { outline: none; }
+.panel p { margin: 0 0 12px; }
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+.tags li {
+  padding: 3px 8px;
+  border: 1px solid var(--pencil);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1.5px solid var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+  font-weight: 600;
+  font-size: 0.85rem;
+  text-decoration: none;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.more { display: none; }
+.links a:hover {
+  background: color-mix(in srgb, var(--accent, var(--pencil)) 45%, var(--sheet));
+  color: var(--ink);
+}
+.hint {
+  margin-top: 20px !important;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+a:focus-visible, button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* ---------- Roof stop: name and title block drawn straight on the paper ---------- */
+.title-block {
+  display: grid;
+  margin: 24px 0 0;
+  border: 1.5px solid var(--ink);
+  font-size: 0.8rem;
+}
+.title-block div {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  border-top: 1px solid var(--ink);
+}
+.title-block div:first-child { border-top: 0; }
+.title-block dt,
+.title-block dd {
+  margin: 0;
+  padding: 5px 10px;
+}
+.title-block dt {
+  border-right: 1px solid var(--ink);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The lobby intro: a blueprint cover sheet, so the first view has more impact than the paper
+   labels on the other floors. */
+.panel--title {
+  --blueprint: #1f3b5e;
+  --blueprint-line: rgba(243, 239, 230, 0.55);
+  background-color: var(--blueprint);
+  background-image:
+    linear-gradient(rgba(243, 239, 230, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(243, 239, 230, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+  border-color: var(--blueprint);
+  color: var(--paper);
+}
+.panel--title .kicker,
+.panel--title .hint { color: rgba(243, 239, 230, 0.7); }
+.panel--title .title-block { border-color: var(--blueprint-line); background: rgba(243, 239, 230, 0.04); }
+.panel--title .title-block div { border-top-color: var(--blueprint-line); }
+.panel--title .title-block div:first-child { border-top: 0; }
+.panel--title .title-block dt { border-right-color: var(--blueprint-line); color: rgba(243, 239, 230, 0.7); }
+.panel--title :focus-visible { outline-color: var(--paper); }
+.panel--title .links { margin-top: 18px; }
+.panel--title .links a { background: var(--paper); border-color: var(--paper); color: #1f3b5e; }
+.panel--title .links a:hover { background: transparent; color: var(--paper); }
+
+@media (min-width: 860px) {
+  .panel--title { padding: 32px 32px 26px; }
+  .panel--title h1 {
+    font-size: clamp(3rem, 5vw, 4.6rem);
+    line-height: 0.95;
+    letter-spacing: -0.035em;
+    margin-bottom: 20px;
+  }
+  .panel--title .kicker { margin-bottom: 14px; }
+}
+
+/* ---------- Lift: a section key, drawn on the paper ----------
+   Each floor is a pencil-outlined slice of the tower with a level label. The current floor is
+   washed in its brand colour (--accent, set per button); the ground line sits under the lobby
+   and basements are hatched like the soil section. */
+.lift {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 0 0 4px var(--sheet), 0 0 0 5px var(--pencil);
+}
+.lift-display {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font: 600 0.7rem/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.lift-display::before { content: "Level"; }
+.lift-current { color: var(--ink); font-size: 0.95rem; letter-spacing: 0; }
+.lift-arrow { min-width: 0.8em; color: var(--ink); }
+.lift-floors {
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lift button {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.lift-step {
+  width: 40px;
+  height: 26px;
+  font-size: 0.7rem !important;
+  color: var(--ink);
+  opacity: 0.7;
+}
+.lift-step:hover:not(:disabled) { opacity: 1; }
+.lift-step:disabled { opacity: 0.2; cursor: default !important; }
+
+.floor-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.floor-btn .num {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 28px;
+  border: 1px solid var(--pencil);
+  background: var(--paper);
+  font: 600 0.72rem/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--muted);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+.floor-btn:hover .num { background: color-mix(in srgb, var(--accent, var(--pencil)) 18%, var(--paper)); }
+.floor-btn[aria-current="true"] .num {
+  background: color-mix(in srgb, var(--accent, var(--pencil)) 55%, var(--paper));
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.floor-btn .name {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.floor-btn .name::before {
+  content: "";
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: 7px;
+  vertical-align: 1px;
+  border: 4px solid transparent;
+  border-top: 6px solid var(--pencil);
+  border-bottom: 0;
+}
+.floor-btn[aria-current="true"] .name { color: var(--ink); font-weight: 600; }
+.floor-btn[aria-current="true"] .name::before { border-top-color: var(--ink); }
+/* Ground line under the lobby; basements hatched like soil */
+.lift-floors .is-ground .num { border-bottom: 2.5px solid var(--ink); }
+.lift-floors .is-below .num {
+  background-image: repeating-linear-gradient(-45deg, transparent 0 3px, color-mix(in srgb, var(--pencil) 55%, transparent) 3px 4px);
+}
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed;
+  z-index: 4;
+  left: 50%;
+  bottom: 24px;
+  max-width: min(420px, calc(100% - 32px));
+  padding: 12px 18px;
+  border: 1.5px solid var(--ink);
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  transform: translate(-50%, 20px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Desktop layout: text left, building centre, lift right ---------- */
+@media (min-width: 860px) {
+  .panels {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(460px, 40vw);
+    display: flex;
+    align-items: center;
+    padding: 32px;
+  }
+  .lift {
+    right: 32px;
+    top: 50%;
+    transform: translateY(-50%);
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0 16px 10px 14px;
+  }
+  /* Header row, like the panels' title strip */
+  .lift-display {
+    align-self: stretch;
+    margin: 0 -16px 4px -14px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .lift-floors { flex-direction: column; }
+  .lift-floors li + li .num { margin-top: -1px; } /* stacked slices share their outlines */
+  .lift-floors li:first-child .num { width: 32px; margin-left: 4px; } /* the roof is set back */
+}
+
+/* ---------- Mobile layout: lift on top, building middle, text bottom ---------- */
+@media (max-width: 859.98px) {
+  .lift {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    justify-content: space-between;
+    padding: 6px 8px;
+    box-shadow: none;
+  }
+  .lift-display::before { content: none; }
+  .lift-display { min-width: 28px; }
+  .lift-floors {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .lift-floors::-webkit-scrollbar { display: none; }
+  .lift-floors li { flex: none; scroll-snap-align: center; }
+  .lift-floors li + li .num { margin-left: -1px; }
+  .lift-floors .is-ground .num { border-bottom-width: 1px; border-right: 2.5px solid var(--ink); }
+  .title-block { display: none; } /* keep the roof panel short on phones */
+  .floor-btn .num { width: 34px; height: 30px; }
+  .lift-step { width: 28px; height: 30px; }
+  .floor-btn .name {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .panels {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 62dvh; /* the panel sizes to its content; the building gets the rest */
+    padding: 0 10px 10px;
+    overflow-y: auto;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Sits at the bottom, but stays scrollable to its top when taller than the area */
+  .panel { margin-top: auto; padding: 0 18px 16px; box-shadow: none; }
+  .panel--title { padding-top: 18px; }
+  .panel-head { margin: 0 -14px 10px; }
+  .panel-head .kicker { padding: 7px 14px; font-size: 0.66rem; }
+  .sheet { min-width: 40px; font-size: 0.85rem; }
+
+  /* Compact: header, title and links. Body text and tags open with "More". */
+  .panel { padding: 0 14px 12px; }
+  .panel--title { padding-top: 14px; }
+  .panel h1 { font-size: 1.7rem; margin-bottom: 6px; }
+  .panel h2 { font-size: 1.25rem; margin-bottom: 10px; }
+  .panel > p:not(.kicker),
+  .panel .tags,
+  .panel .hint { display: none; }
+  .panel.is-open > p:not(.kicker) { display: block; font-size: 0.92rem; }
+  .panel.is-open .tags { display: flex; margin: 4px 0 12px; }
+  .links { margin-top: 0; gap: 6px; }
+  .links a { padding: 6px 10px; font-size: 0.8rem; }
+  .more {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 10px;
+    border: 1.5px solid var(--ink);
+    background: none;
+    color: var(--ink);
+    font: 600 0.8rem/1.2 inherit;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .panel--title::after {
+    content: "Swipe up to take the lift ↑";
+    display: block;
+    margin-top: 4px;
+    font-size: 0.8rem;
+    color: rgba(243, 239, 230, 0.75);
+  }
+  .toast { bottom: auto; top: 76px; }
+}
+
+/* ---------- Fallback without WebGL: plain stacked page ---------- */
+.no-webgl, .no-webgl body { overflow: auto; height: auto; }
+.no-webgl .scene, .no-webgl .lift { display: none; }
+.no-webgl .panels {
+  position: static;
+  height: auto;
+  width: auto;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 16px;
+  display: grid;
+  gap: 16px;
+}
+.no-webgl .panel[hidden] { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- Skip link: hidden until focused (keyboard users jump past the lift) ---------- */
+.skip-link {
+  position: fixed;
+  z-index: 10;
+  top: 8px;
+  left: 8px;
+  padding: 8px 12px;
+  background: var(--ink);
+  color: var(--sheet);
+  font-size: 0.85rem;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+
+/* Without JavaScript: the noscript card shows on the plain paper */
+.panel.noscript { position: static; margin: 24px; max-width: 520px; }
