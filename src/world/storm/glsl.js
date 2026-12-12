@@ -81,3 +81,13 @@ vec3 applyFog(vec3 col, vec3 w) {
   return mix(col, hazeColor(v / d), k);
 }
 `;
+
+/**
+ * Replaces NaN/Inf with black. Checked on the float's bits, because GPUs compiling with fast math
+ * (Metal under ANGLE, notably) may optimise isnan()/isinf() away. One bad pixel matters: bloom's
+ * blur would smear it into a big black block.
+ */
+export const FINITE = /* glsl */ `
+float sFinite(float x) { return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u ? 0.0 : x; }
+vec3 sFinite(vec3 c) { return vec3(sFinite(c.r), sFinite(c.g), sFinite(c.b)); }
+`;

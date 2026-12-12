@@ -1,5 +1,5 @@
 // The roof's weathers, and the slow loop through them while you're up there:
-// storm -> clearing -> golden hour -> night -> mist -> storm ...
+// sunny -> golden hour -> night -> mist -> storm -> clearing -> sunny ... (it starts sunny)
 // Each weather holds for HOLD seconds, then blends into the next over BLEND seconds. The loop only
 // runs while the roof shows, and carries on from where it was when you come back.
 //
@@ -13,7 +13,7 @@
 //   cloudDark / cloudLit    the clouds' shadowed and lit colours
 //   rain 0..1 (how much falls), wet 0..1 (puddles, streaks), lightning 0 / 1, wind / gust (wind.js)
 //   windows: share of windows lit in the city; glassOn: in the tower; lamps 0..1: the crane's
-//   floodlight and warning lights; stars 0..1
+//   floodlight and warning lights; stars 0..1; indoor: light on the floors' props inside
 
 export const HOLD = 30; // s
 export const BLEND = 15; // s
@@ -44,10 +44,39 @@ const STORM = {
   glassOn: 0.62,
   lamps: 1,
   stars: 0,
+  indoor: [0.3, 0.24, 0.17], // the rooms' own light on the floors' props (warm: lamps on)
 };
 
 export const WEATHERS = {
   storm: STORM,
+  // A fine day: high sun, blue sky, a few white clouds, dry
+  sunny: {
+    ...STORM,
+    exposure: 1,
+    sunDir: [-0.6, 0.75, 0.45],
+    sunCol: [1, 0.95, 0.88],
+    sun: 5,
+    horizon: [0.3, 0.4, 0.55],
+    sunGlow: [0.6, 0.55, 0.45],
+    zenith: [0.035, 0.09, 0.28],
+    hemiSky: [0.55, 0.65, 0.85],
+    hemiGround: [0.2, 0.18, 0.15],
+    hemi: 0.9,
+    env: 1,
+    fogDensity: 0.002,
+    cloudCover: -0.12,
+    cloudDark: [0.35, 0.38, 0.45],
+    cloudLit: [1.1, 1.1, 1.1],
+    rain: 0,
+    wet: 0,
+    lightning: 0,
+    wind: 4,
+    gust: 0.5,
+    windows: 0.05,
+    glassOn: 0.15,
+    lamps: 0,
+    indoor: [0.4, 0.4, 0.38],
+  },
   // After the rain: the cloud breaking up into a bright, washed sky; still wet
   clearing: {
     ...STORM,
@@ -74,6 +103,7 @@ export const WEATHERS = {
     windows: 0.1,
     glassOn: 0.22,
     lamps: 0,
+    indoor: [0.36, 0.36, 0.35],
   },
   // Sunny and dry, the sun low and warm, a few clouds catching it
   golden: {
@@ -101,6 +131,7 @@ export const WEATHERS = {
     windows: 0.2,
     glassOn: 0.4,
     lamps: 0.35,
+    indoor: [0.4, 0.31, 0.22],
   },
   // A clear night: moonlight, stars, the city's windows lit
   night: {
@@ -128,6 +159,7 @@ export const WEATHERS = {
     windows: 0.5,
     glassOn: 0.78,
     lamps: 1,
+    indoor: [0.36, 0.27, 0.16],
     stars: 1,
   },
   // Dawn mist: soft light, fog pooling low so the city sinks into it
@@ -157,10 +189,11 @@ export const WEATHERS = {
     windows: 0.15,
     glassOn: 0.3,
     lamps: 0.5,
+    indoor: [0.34, 0.34, 0.33],
   },
 };
 
-export const LOOP = ['storm', 'clearing', 'golden', 'night', 'mist'];
+export const LOOP = ['sunny', 'golden', 'night', 'mist', 'storm', 'clearing'];
 
 const lerp = (a, b, k) => a + (b - a) * k;
 

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { Wind } from './wind.js';
-import { blockMaterial, glassMaterial, plainMaterial } from './materials.js';
+import { blockMaterial, glassMaterial, plainMaterial, propMaterial, screenMaterial, logoMaterial } from './materials.js';
 import { createSky } from './sky.js';
 import { createRain } from './rain.js';
 import { Lightning } from './lightning.js';
 import { Post } from './post.js';
 import { Cycle } from './weathers.js';
+import { buildCity } from './city.js';
 
 // The roof in a storm. Arriving on the roof, the pencil drawing fades into a physically lit
 // scene at dusk: wet precast concrete, a safety-yellow crane, lit windows, a floodlight cutting
@@ -40,6 +41,11 @@ const v3 = (a) => new THREE.Vector3(...a);
 const col = (a) => new THREE.Color(...a);
 const _fwd = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+/** True if the object and all its parents are visible (scene variants hide some). */
+const shown = (o) => {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
+};
 
 /** A thin cylinder from a to b (for the cable and slings). */
 function strut(a, b, radius, material) {
@@ -56,14 +62,14 @@ export class Storm {
    * crane: the Crane (crane.js), for the hook's swing. small: a phone. reducedMotion: hold
    * still (no rain falling, no wind, no lightning).
    */
-  constructor(renderer, { pieces, layout, crane, small = false, reducedMotion = false }) {
+  constructor(renderer, { pieces, layout, crane, root, materials, small = false, reducedMotion = false }) {
     this.renderer = renderer;
     this.crane = crane;
     this.small = small;
     this.reducedMotion = reducedMotion;
     this.mix = 0; // 0: the drawing, 1: the storm
     this.clock = new THREE.Clock();
-    this.cycle = new Cycle('storm');
+    this.cycle = new Cycle('sunny');
     this.look = this.cycle.look; // the weather now (blended), applied every frame in #apply()
     this.wind = new Wind({ base: this.look.wind, gust: this.look.gust });
     this.rainWind = new THREE.Vector3();
@@ -87,6 +93,7 @@ export class Storm {
       uCloudLit: { value: new THREE.Vector3() },
       uStars: { value: 0 },
       uWindows: { value: 0 },
+      uIndoor: { value: new THREE.Vector3() },
       uGlassOn: { value: 0 },
       uFlash: { value: 0 },
       uFlashDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -94,6 +101,7 @@ export class Storm {
       uSheetDir: { value: new THREE.Vector3(0, 1, 0) },
       uFogDensity: { value: 0 },
       uFogFall: { value: 0 },
+      uLamps: { value: 0 }, // street and aviation lights: on after dark
       // Rain
       uRain: { value: 1 },
       uRainWind: { value: this.rainWind },
@@ -139,11 +147,10 @@ export class Storm {
       return twin;
     });
 
-    // Ground: wet asphalt, mostly lost in the haze
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), plainMaterial(U, { color: 0x050607, roughness: 0.3 }));
-    ground.position.y = -0.05;
-    ground.receiveShadow = true;
-    scene.add(ground);
+    // The ground, streets, the city and the mountains
+    this.far = buildCity(scene, U, layout, { small });
+
+    this.#buildProps(root, materials, layout);
 
     this.#buildRigging(c);
     this.#buildLights(c);
@@ -168,6 +175,13 @@ export class Storm {
     this.#refreshEnv();
   }
 
+  /** The drawing's camera, seeing further: out to the mountains. */
+  #copyCamera(camera) {
+    this.cam.copy(camera);
+    this.cam.far = this.far;
+    this.cam.updateProjectionMatrix();
+  }
+
   /** Re-takes the reflections from the sky as it is now. */
   #refreshEnv() {
     const old = this.env;
@@ -190,6 +204,7 @@ export class Storm {
     U.uCloudLit.value.set(...L.cloudLit);
     U.uStars.value = L.stars;
     U.uWindows.value = L.windows;
+    U.uIndoor.value.set(...L.indoor);
     U.uGlassOn.value = L.glassOn;
     U.uFogDensity.value = L.fogDensity;
     U.uFogFall.value = L.fogFall;
@@ -204,11 +219,51 @@ export class Storm {
     this.sun.intensity = L.sun;
     this.sun.position.copy(this.sun.target.position).addScaledVector(U.uSunDir.value, 80);
     this.flood.intensity = FIXED.flood * L.lamps;
+    U.uLamps.value = L.lamps;
     this.faceMat.color.setRGB(...FIXED.floodCol).multiplyScalar(0.2 + 14 * L.lamps);
     this.beamMat.uniforms.uI.value = L.lamps;
     this.wind.base = L.wind;
     this.wind.gustAmp = L.gust;
     this.lightning.enabled = !this.reducedMotion && L.lightning > 0.5;
+  }
+
+  /**
+   * Twins of the drawing's props: the floors' furniture and people (seen through the windows), the
+   * street furniture, the site screens and logos. Each follows its original every frame. The parked
+   * cars (notInStorm) stay in the drawing.
+   */
+  #buildProps(root, materials, layout) {
+    const U = this.uniforms;
+    const indoorMat = propMaterial(U, { indoor: true });
+    const outdoorMat = propMaterial(U);
+    const twinMats = new Map(); // a screen or logo's material -> its twin
+    const half = layout.W / 2 + 0.5;
+    const painted = new Set([materials.watercolour, materials.gloss, materials.mono]);
+    this.props = [];
+    root.traverse((src) => {
+      if (!src.isMesh || src.userData.notInStorm) return;
+      const mat = src.material;
+      let m;
+      if (painted.has(mat) && src.geometry.attributes.color) {
+        src.updateWorldMatrix(true, false);
+        const p = new THREE.Vector3().setFromMatrixPosition(src.matrixWorld);
+        const indoor = Math.abs(p.x) < half && Math.abs(p.z) < half && p.y < layout.crane.deck;
+        if (src.isInstancedMesh) {
+          m = new THREE.InstancedMesh(src.geometry, outdoorMat, src.count);
+          m.instanceMatrix = src.instanceMatrix;
+          m.frustumCulled = false;
+        } else {
+          m = new THREE.Mesh(src.geometry, indoor ? indoorMat : outdoorMat);
+        }
+      } else if (mat.uniforms?.map && mat.uniforms.uReady) {
+        if (!twinMats.has(mat)) twinMats.set(mat, mat.uniforms.uColor ? logoMaterial(mat) : screenMaterial(mat));
+        m = new THREE.Mesh(src.geometry, twinMats.get(mat));
+      } else return;
+      m.matrixAutoUpdate = false;
+      m.raycast = () => {};
+      this.scene.add(m);
+      this.props.push({ src, m });
+    });
   }
 
   /** The hook's rigging (cable, block, slings) and the trolley on the jib. */
@@ -336,7 +391,7 @@ export class Storm {
 
   /** Builds every shader now, off the main thread where the browser can, so arriving doesn't stall. */
   async compile(camera) {
-    this.cam.copy(camera);
+    this.#copyCamera(camera);
     await this.renderer.compileAsync(this.scene, this.cam);
   }
 
@@ -384,7 +439,7 @@ export class Storm {
   update(camera, y) {
     const t = this.reducedMotion ? 0 : this.clock.getElapsedTime();
     const U = this.uniforms;
-    this.cam.copy(camera);
+    this.#copyCamera(camera);
     if (this.strikeNext) {
       this.strikeNext = false;
       this.lightning.strike(t, this.cam, { crane: true });
@@ -418,6 +473,14 @@ export class Storm {
     for (const { m, light } of this.beacons) {
       m.material.color.setRGB(0.25 + 14 * blink, 0.02 + 0.5 * blink, 0.01 + 0.3 * blink);
       if (light) light.intensity = blink * 4;
+    }
+
+    // The floors' props follow the drawing's (toys, settling, scrolling screens all carry over)
+    for (const { src, m } of this.props) {
+      m.visible = shown(src) && !src.userData.hidden;
+      if (!m.visible) continue;
+      src.updateWorldMatrix(true, false);
+      m.matrix.copy(src.matrixWorld);
     }
 
     // The hook's rigging follows the crane's swing and twist

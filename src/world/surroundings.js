@@ -8,9 +8,17 @@ import { seeded, pick } from './rng.js';
 // casts shadows, so it stays cheap. Streets in front of the tower (x > -7 and z > -7) dissolve
 // with the basement cutaway like the rest of the ground there.
 
-const RING = 20; // distance of the streets' centre lines from the tower's axis
+// The street grid: centre lines at x, z = RING + k * BLOCK. The drawing shows the ring round the
+// plaza; the roof's storm (storm/city.js) runs the whole grid out to the horizon, so the
+// neighbourhood stands inside the blocks (lots(), used by building.js), clear of every street.
+export const RING = 20; // distance of the streets' centre lines from the tower's axis
+export const BLOCK = 40; // street spacing
 const LANE = 2.85; // width of each lane; a 0.3 gap between them is the centre line
 const WALK = 1.6; // pavement width
+export const KERB = 0.15 + LANE + WALK; // from a street's centre line to the back of its pavement
+
+/** The buildable span [lo, hi] of the block centred at k * BLOCK along one axis. */
+export const lot = (k) => [k * BLOCK - (BLOCK / 2 - KERB) + 1, k * BLOCK + (BLOCK / 2 - KERB) - 1];
 const REACH = 27; // how far the streets run (the neighbourhood starts beyond about 34)
 const CARS = ['#c0392b', '#2a6fdb', '#f2b705', '#e9e6df', '#3a3d44', '#4caf50', '#8a9199'];
 
@@ -93,8 +101,9 @@ function streetProps(keep, cut, r) {
   for (const [geom, list, tint] of [[P.streetTree(), trees, false], [P.streetLamp(), lamps, false], [P.car(), cars, true]]) {
     const back = list.filter((p) => far(p) && !front(p.x, p.z));
     const fwd = list.filter((p) => far(p) && front(p.x, p.z));
-    if (back.length) keep.many(geom, back, { tint });
-    if (fwd.length) cut.many(geom, fwd, { tint });
+    const made = [back.length && keep.many(geom, back, { tint }), fwd.length && cut.many(geom, fwd, { tint })];
+    // The roof's storm leaves the parked cars out: its streets have their own traffic (storm/city.js)
+    if (list === cars) for (const m of made) if (m) m.userData.notInStorm = true;
   }
 }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { NOISE } from './glsl.js';
+import { NOISE, FINITE } from './glsl.js';
 
 // The storm's camera: the scene renders in HDR (half float, multisampled), bloom adds glow
 // round anything bright, then one last pass grades it like film (ACES tone mapping, cool
@@ -16,6 +16,7 @@ uniform float uExposure;
 uniform vec2 uRes;
 varying vec2 vUv;
 ${NOISE}
+${FINITE}
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -29,7 +30,8 @@ void main() {
   // Lens fringing, stronger towards the corners
   vec2 ca = cc * dot(cc, cc) * 0.008;
   vec3 col = vec3(texture2D(tHDR, uv - ca).r, texture2D(tHDR, uv).g, texture2D(tHDR, uv + ca).b);
-  col *= uExposure;
+  col = sFinite(col);
+  col = max(col, 0.0) * uExposure;
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col * vec3(0.9, 1.0, 1.1), col * vec3(1.08, 1.0, 0.92), smoothstep(0.02, 0.5, l));
   col = aces(col);
@@ -47,6 +49,17 @@ export class Post {
     this.renderer = renderer;
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 0 : 4 });
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.35, 0.85);
+    // Bloom reads the scene through its bright-pass filter: clean any bad pixel there, before the
+    // blur can spread it
+    const hp = this.bloom.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader
+      .replace('void main()', `${FINITE}\nvoid main()`)
+      .replace(
+        'vec4 texel = texture2D( tDiffuse, vUv );',
+        'vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = max(sFinite(texel.rgb), 0.0); texel.a = sFinite(texel.a);',
+      );
+    if (!hp.fragmentShader.includes('sFinite(texel.rgb)')) console.warn('storm: bloom NaN guard not applied');
+    hp.needsUpdate = true;
     this.grade = new THREE.ShaderMaterial({
       uniforms: {
         tHDR: { value: this.rt.texture },

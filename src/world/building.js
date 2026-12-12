@@ -3,7 +3,7 @@ import { tileCached as tile } from './tiler.js'; // layouts repeat, so tilings a
 import * as P from './props.js';
 import { scenes, groundScene } from './scenes.js';
 import { sceneApi } from './stage.js';
-import { buildSurroundings } from './surroundings.js';
+import { buildSurroundings, lot, BLOCK } from './surroundings.js';
 import { propItem } from './groups.js';
 import { seeded, pick } from './rng.js';
 
@@ -14,7 +14,6 @@ const MAX = FOOTPRINT / 2 - 1;
 const WALL_H = 4;
 const ACCENT_SHARE = 0.4; // share of each floor's top-course pieces washed in the brand colour
 const CONTEXT = true; // tetromino neighbourhood and a watercolour sky behind the tower
-const SKY = true; // floating pieces, clouds and birds on the roof view
 
 // The four wall faces of a floor. Each is tiled as its own 2D grid (u along the wall, v up).
 // Corners belong to exactly one face. Windows are 2 x 2 holes in rows 1-2. The back walls are
@@ -42,7 +41,8 @@ export function buildTower(ctx, floorDefs) {
 
   groundScene(sceneApi(ctx, 0, 'static'), sceneApi(ctx, 0, 'ground-cut'));
   buildGround(ctx);
-  buildSurroundings(ctx, CONTEXT ? buildContext(ctx) : []);
+  const blocks = CONTEXT ? buildContext(ctx) : [];
+  buildSurroundings(ctx, blocks);
 
   const floors = floorDefs.map(({ scene: key, underground, shots = null, logo = null }, i) => {
     const scene = scenes[key];
@@ -83,8 +83,7 @@ export function buildTower(ctx, floorDefs) {
   const roofY = N * FLOOR_H;
   const crane = buildRoof(ctx, roofY, rand);
   const craneTop = crane.top;
-  if (SKY) buildSky(ctx, craneTop, floorDefs.map((d) => scenes[d.scene].accent));
-  return { W: FOOTPRINT, FLOOR_H, totalH: craneTop, floors, crane };
+  return { W: FOOTPRINT, FLOOR_H, totalH: craneTop, floors, crane, blocks };
 }
 
 /**
@@ -131,20 +130,41 @@ function buildContext(ctx) {
     const d = 6;
     placed.push({ x0: Math.round(cx / S - w / 2), z0: Math.round(cz / S - d / 2), w, d, h: 8, room: true });
   }
-  while (placed.length < 20 && tries++ < 600) {
-    // Angle around the tower, avoiding the arc the camera looks from (+x/+z)
-    const a = THREE.MathUtils.degToRad(105 + rand() * 255);
-    const dist = 34 + rand() * 36;
+  // The rest stand inside the street blocks (surroundings.js), so the streets run on between them
+  while (placed.length < 20 && tries++ < 2000) {
     const w = 4 + 2 * Math.floor(rand() * 2); // in cells: 8 or 12 units
     const d = 4 + 2 * Math.floor(rand() * 2);
     const h = 4 * (1 + Math.floor(rand() * 2)); // 8 or 16 units: well below the tower
-    const x0 = Math.round((Math.cos(a) * dist) / S - w / 2); // in cells
-    const z0 = Math.round((Math.sin(a) * dist) / S - d / 2);
+    // A block near the tower, and a spot in it (in cells, on the even grid)
+    const [i, j] = [Math.floor(rand() * 5) - 2, Math.floor(rand() * 5) - 2];
+    if (!i && !j) continue; // the tower's own block
+    const spot = (k, size) => {
+      const [lo, hi] = lot(k).map((v) => v / S);
+      const a0 = Math.ceil(lo);
+      const a1 = Math.floor(hi) - size;
+      return a1 < a0 ? null : a0 + Math.floor(rand() * (a1 - a0 + 1));
+    };
+    const x0 = spot(i, w);
+    const z0 = spot(j, d);
+    if (x0 === null || z0 === null) continue;
     const [cx, cz] = [(x0 + w / 2) * S, (z0 + d / 2) * S];
+    // Behind and beside the tower, never in the arc the camera looks from (+x/+z)
+    const ang = (THREE.MathUtils.radToDeg(Math.atan2(cz, cx)) + 360) % 360;
+    const dist = Math.hypot(cx, cz);
+    if (ang < 105 || dist < 34 || dist > 80) continue;
     if (cx + cz > -6) continue;
     if (!((x0 + w) * S < -8 || (z0 + d) * S < -8)) continue; // clear of the cutaway quadrant
     if (placed.some((p) => x0 < p.x0 + p.w + 1 && p.x0 < x0 + w + 1 && z0 < p.z0 + p.d + 1 && p.z0 < z0 + d + 1)) continue;
     placed.push({ x0, z0, w, d, h });
+  }
+  // The rooms' blocks were placed by hand: check they're clear of the streets too
+  for (const p of placed.filter((q) => q.room)) {
+    const inLot = (a0, size) => {
+      const k = Math.round(((a0 + size / 2) * S) / BLOCK);
+      const [lo, hi] = lot(k);
+      return a0 * S >= lo && (a0 + size) * S <= hi;
+    };
+    if (!inLot(p.x0, p.w) || !inLot(p.z0, p.d)) console.warn('neighbourhood: a room block stands on a street', p);
   }
   const rooms = placed.filter((p) => p.room);
   placed.forEach((b, bi) => {
@@ -199,68 +219,6 @@ function buildContext(ctx) {
   sky.raycast = () => {};
   root.add(sky);
   return placed;
-}
-
-/**
- * The roof finale: things in the sky around the top of the tower. They belong to the `sky` group
- * (only shown on the roof stop) and drift gently via ctx.idle (skipped with reduced motion).
- * Positions use the hero camera's frame: `right` across the screen, `back` away from the viewer.
- */
-function buildSky(ctx, top, accents) {
-  const a = sceneApi(ctx, 0, 'sky');
-  const right = new THREE.Vector3(1, 0, -1).normalize();
-  const back = new THREE.Vector3(-1, 0, -1).normalize();
-  const at = (s, b, y) => right.clone().multiplyScalar(s).addScaledVector(back, b).setY(y);
-  const facing = Math.PI / 4; // props face +z; this turns them to face the camera
-  const place = (geom, s, b, y, o = {}) => {
-    const p = at(s, b, y);
-    const m = a.put(geom, p.x, p.z, { y: p.y, rot: facing, ...o });
-    m.layers.disable(1); // far off in the sky: no cast shadows (they'd land clipped on the buildings)
-    return m;
-  };
-
-  // The next pieces, queued in the sky: they bob and snap a quarter turn now and then
-  const queue = [
-    [[[0, 0], [1, 0], [2, 0], [1, 1]], accents[2] ?? '#7b3fe4', 12, 2, top - 8],
-    [[[0, 0], [1, 0], [2, 0], [2, 1]], accents[0] ?? '#f2b705', 18, 8, top - 17],
-    [[[0, 0], [1, 0], [1, 1], [2, 1]], accents[1] ?? '#d13639', -6, 10, top - 4],
-  ];
-  queue.forEach(([cells, colour, s, b, y], i) => {
-    const piece = place(P.skyPiece(cells, colour), s, b, y, { s: 1.4 });
-    const q0 = piece.position.clone();
-    const axis = new THREE.Vector3(1, 0, 1).normalize(); // towards the camera
-    const q = new THREE.Quaternion();
-    const r0 = piece.quaternion.clone();
-    ctx.idle.push((t) => {
-      piece.position.y = q0.y + Math.sin(t * 0.7 + i * 2) * 0.5;
-      const turns = Math.floor(t / 2.5 + i * 0.8);
-      piece.quaternion.copy(q.setFromAxisAngle(axis, turns * (Math.PI / 2)).multiply(r0));
-    });
-  });
-
-  // Clouds drifting behind
-  for (const [s, b, y, w, speed] of [[-24, 22, top - 22, 1.6, 0.25], [22, 18, top - 26, 1.3, 0.35], [-8, 32, top - 7, 2, 0.18]]) {
-    const cl = place(P.cloud(w), s, b, y);
-    const c0 = cl.position.clone();
-    ctx.idle.push((t) => {
-      const x = (((t * speed + s + 60) % 120) + 120) % 120 - 60;
-      cl.position.copy(c0).addScaledVector(right, x - s);
-    });
-  }
-
-  // Birds circling the crane
-  for (let k = 0; k < 6; k++) {
-    const bird = a.put(P.bird(), 0, 0, { y: top - 4, s: 1.3 });
-    bird.layers.disable(1); // no cast shadows
-    const phase = (k / 6) * Math.PI * 0.7;
-    const radius = 11 + (k % 3) * 1.5;
-    ctx.idle.push((t) => {
-      const ang = t * 0.25 + phase;
-      bird.position.set(Math.cos(ang) * radius, top - 5 + (k % 2) * 1.2 + Math.sin(t * 2 + k) * 0.25, Math.sin(ang) * radius);
-      bird.rotation.y = -ang;
-      bird.scale.y = 1.3 * (0.6 + 0.4 * Math.abs(Math.sin(t * 6 + k))); // flapping
-    });
-  }
 }
 
 /**

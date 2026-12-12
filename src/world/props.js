@@ -1085,29 +1085,6 @@ export const serverRack = memo('serverRack', () => {
   return s.build();
 });
 
-// ---------- Sky (roof finale) ----------
-
-/** A tetromino in the sky (watercolour), made of unit cubes. */
-export const skyPiece = memo('skyPiece', (cells, c) => {
-  const s = new Shape();
-  for (const [x, y] of cells) s.box(0.96, 0.96, 0.96, c, { x, y: y - 0.48 });
-  return s.build();
-});
-
-export const cloud = memo('cloud', (w = 1) => {
-  const s = new Shape();
-  const puffs = [[0, 0, 1.4], [1.5, -0.2, 1.1], [-1.5, -0.3, 1.0], [0.6, 0.7, 1.0], [-0.7, 0.5, 0.9], [2.6, -0.5, 0.7]];
-  puffs.forEach(([x, y, r], i) => s.blob(r * w, y < 0 ? '#e3e9f0' : '#f4f6f8', { x: x * w, y: y * w, sy: 0.8, rough: 0.12, seed: i + 1 }));
-  return s.build();
-});
-
-export const bird = memo('bird', () => {
-  const s = new Shape();
-  s.box(0.5, 0.05, 0.08, '#3a3632', { x: -0.22, y: 0.08, rz: 0.35 });
-  s.box(0.5, 0.05, 0.08, '#3a3632', { x: 0.22, y: 0.08, rz: -0.35 });
-  return s.build();
-});
-
 // ---------- Site showcase (exhibit.js) ----------
 
 /**

@@ -109,7 +109,6 @@ export class World {
     this.groups = new Groups();
     this.pieces = new PieceSystem(this.groups);
     this.props = []; // watercolour props, for picking
-    this.idle = []; // per-frame idle animations (t in seconds)
     this.live = []; // animations on a floor ({ y, fn }), run while it's in view (stage.js live())
     this.textures = new Map();
     this.pendingTextures = []; // screenshots waiting to load (#pumpTextures)
@@ -120,7 +119,6 @@ export class World {
       pieces: this.pieces,
       materials: this.materials,
       props: this.props,
-      idle: this.idle,
       live: this.live,
       texture: (url, y) => this.#texture(url, y),
       logo: (url, aspect, y) => this.#logo(url, aspect, y),
@@ -160,13 +158,8 @@ export class World {
     hooks.requestRender = () => (this.needsRender = true);
     this.frameTimes = [];
     const clock = new THREE.Clock();
-    const sky = this.groups.group('sky');
     let last = 0;
     this.renderer.setAnimationLoop((now) => {
-      if (sky && sky.progress < 1) {
-        if (!this.reducedMotion) for (const f of this.idle) f(clock.getElapsedTime());
-        this.needsRender = true;
-      }
       if (this.weather.animated) {
         // Rain and snow keep the picture moving (held still with reduced motion)
         this.weather.update(this.reducedMotion ? 0 : clock.getElapsedTime(), this.view.y);
@@ -239,7 +232,7 @@ export class World {
     this.stormLoading = true;
     try {
       const { Storm } = await import('./storm/storm.js');
-      const storm = new Storm(this.renderer, { pieces: this.pieces, layout: this.layout, crane: this.crane, small: this.small, reducedMotion: this.reducedMotion });
+      const storm = new Storm(this.renderer, { pieces: this.pieces, layout: this.layout, crane: this.crane, root: this.scene, materials: this.materials, small: this.small, reducedMotion: this.reducedMotion });
       storm.setSize(this.size.w, this.size.h, this.pixelRatio);
       await storm.compile(this.camera);
       this.storm = storm;
@@ -392,7 +385,6 @@ export class World {
       t[`f${i}-rest`] = step > i + 1 ? 1 : 0;
     });
     t['ground-cut'] = this.#isUnderground(step) ? 1 : 0;
-    t.sky = step === 0 ? 0 : 1; // the sky finale only shows on the roof
     return t;
   }
 

@@ -48,6 +48,7 @@ const FRAG_HEAD = /* glsl */ `
 #include <common>
 uniform float uTime;
 uniform float uWet;
+uniform float uRain;
 uniform float uWindows;
 uniform float uGlassOn;
 varying vec2 vQuv;
@@ -87,7 +88,9 @@ const BUMP = /* glsl */ `
   vec3 r2 = cross(normal, sx);
   float det = dot(sx, r1) * faceDirection;
   vec3 grad = sign(det) * (dFdx(sH) * r1 + dFdy(sH) * r2);
-  normal = normalize(abs(det) * normal - grad);
+  vec3 sBumped = abs(det) * normal - grad;
+  // At grazing angles this can be (near) zero, and normalising zero gives NaN
+  if (dot(sBumped, sBumped) > 1e-12) normal = normalize(sBumped);
 }
 `;
 
@@ -134,30 +137,41 @@ if (vKind > 0.5) {
   // Precast concrete, streaked with dirt below the top courses
   sAlb = vec3(0.44, 0.42, 0.385) * (0.78 + 0.4 * sGrain) * (vFx.y > 0.5 ? 0.9 : 1.0);
   float streak = smoothstep(0.45, 0.85, sNoise3(vec3((vCW.x + vCW.z) * 2.5, vCW.y * 0.12, 0.0)));
-  sAlb *= 1.0 - 0.35 * streak * (1.0 - sTop);
+  sAlb *= 1.0 - 0.12 * streak * (1.0 - sTop);
   sRough = 0.8;
 }
 sAlb *= 1.0 - 0.6 * sSeam;
-// Wet: puddles on top faces, water trickling down the sides
+// Wet: puddles on top faces (uWet: they dry off slowly after the rain), and while it rains
+// (uRain) the walls darken with water trickling down them
 float sPud = smoothstep(0.42, 0.62, sFbm3(vec3(vCW.x * 0.45, 0.0, vCW.z * 0.45)));
 float sTrickle = smoothstep(0.55, 0.85, sNoise3(vec3((vCW.x + vCW.z) * 5.0, vCW.y * 0.6 + uTime * 2.2, 0.0)));
-float sWet = uWet * mix(0.3 + 0.7 * sTrickle, 0.55 + 0.45 * sPud, sTop);
+float sWalls = uRain * (0.3 + 0.7 * sTrickle);
+float sWet = mix(sWalls, uWet * (0.55 + 0.45 * sPud) * smoothstep(0.3, 0.9, sPud + uWet * 0.5), sTop);
 sAlb *= mix(1.0, 0.45, sWet);
 sRough = mix(sRough, 0.06, sWet * mix(0.75, 1.0, sTop));
 float sPx = length(fwidth(vCW));
 float sH = -sSeam * 0.035 + (sFine - 0.5) * 0.004;
-sH += uWet * sTop * sPud * ripples(vCW.xz, uTime) * 0.008 * (1.0 - smoothstep(0.03, 0.1, sPx));
-// Lit windows on the neighbours' walls
+sH += uRain * sTop * sPud * ripples(vCW.xz, uTime) * 0.008 * (1.0 - smoothstep(0.03, 0.1, sPx));
+// Windows on the neighbours' walls: one in the middle of each cell (cells are 2 units, on the
+// even grid), with room round it so the seams between blocks never run through a window. A whole
+// block (a tetromino) is lit or dark, like one flat, so the lights come on in tetromino shapes.
 if (vKind > 0.5 && abs(vCN.y) < 0.3) {
   float u = abs(vCN.x) > 0.5 ? vCW.z : vCW.x;
-  vec2 g = vec2(u / 1.1, vCW.y / 1.4);
+  vec2 g = vec2(u, vCW.y) * 0.5;
   vec2 f = abs(fract(g) - 0.5);
-  float win = (1.0 - step(0.3, f.x)) * (1.0 - step(0.26, f.y));
-  vec3 id = vec3(floor(g), floor(vKind * 7.0 + sign(vCN.x) * 3.0 + sign(vCN.z) * 5.0));
+  vec2 aa = fwidth(g);
+  vec2 wv = 1.0 - smoothstep(vec2(0.2, 0.22) - aa, vec2(0.2, 0.22) + aa, f);
+  float win = wv.x * wv.y;
+  // A sill under each window
+  float sill = (1.0 - smoothstep(0.26 - aa.x, 0.26 + aa.x, f.x)) * step(fract(g.y), 0.28) * step(0.22, fract(g.y)) * (1.0 - win);
+  vec3 id = floor(vInst * 2.0 + 0.5);
   sAlb = mix(sAlb, vec3(0.015), win);
+  sAlb = mix(sAlb, sAlb * 1.6, sill);
   sRough = mix(sRough, 0.08, win);
+  float lit = step(1.0 - uWindows, sHash13(id + 0.5));
   vec3 lamp = mix(vec3(1.0, 0.55, 0.22), vec3(0.6, 0.75, 1.0), step(0.8, sHash13(id + 7.1)));
-  sEmit += win * step(1.0 - uWindows, sHash13(id + 0.5)) * lamp * (0.6 + 1.8 * sHash13(id + 3.3));
+  float room = 0.75 + 0.5 * sHash13(vec3(floor(g), vKind)); // each room a little different
+  sEmit += win * lit * lamp * (0.6 + 1.4 * sHash13(id + 3.3)) * room;
 }
 // A piece locking into place flashes, like a weld
 sEmit += vec3(0.75, 0.88, 1.0) * vFx.x * 5.0;
@@ -172,13 +186,16 @@ vec2 q = vQuv;
 float sFrame = max(step(min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)), 0.035), max(step(abs(q.x - 0.5), 0.018), step(abs(q.y - 0.5), 0.018)));
 float sOn = step(1.0 - uGlassOn, sHash13(sId + 0.37));
 vec3 sLamp = mix(vec3(1.0, 0.58, 0.28), vec3(0.7, 0.82, 1.0), step(0.85, sHash13(sId + 5.1)));
-float sRoom = 0.3 + 0.9 * smoothstep(0.6, 1.0, q.y) + 0.25 * sNoise2(q * 3.0 + sId.xy);
-vec3 sEmit = (1.0 - sFrame) * sOn * sLamp * sRoom * (0.5 + 1.3 * sHash13(sId + 9.2));
+// The room behind shows through (storm.js draws the floors' props); lit rooms add a soft glow from
+// the ceiling lights, brightest at the top of the pane
+float sRoom = 0.05 + 0.5 * smoothstep(0.55, 1.0, q.y);
+vec3 sEmit = (1.0 - sFrame) * sOn * sLamp * sRoom * (0.4 + 0.8 * sHash13(sId + 9.2));
 float sDrops = sNoise3(vec3(q * vec2(9.0, 2.5) + vec2(0.0, uTime * 0.6), sId.x));
-float sRough = mix(0.03 + 0.12 * uWet * smoothstep(0.6, 0.8, sDrops), 0.45, sFrame);
+float sRough = mix(0.03 + 0.12 * uRain * smoothstep(0.6, 0.8, sDrops), 0.45, sFrame);
 float sMetal = mix(0.0, 0.8, sFrame);
 float sH = 0.0;
 diffuseColor.rgb = mix(vec3(0.012, 0.015, 0.02), vec3(0.035), sFrame);
+diffuseColor.a = mix(0.22, 1.0, sFrame); // clear glass, solid frame
 `;
 
 const FINISH = {
@@ -212,7 +229,7 @@ export function blockMaterial(uniforms) {
 
 /** The window panes. */
 export function glassMaterial(uniforms) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0, envMapIntensity: 1.6 });
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0, envMapIntensity: 1.6, transparent: true, depthWrite: false });
   return patch(m, uniforms, 'storm-glass', GLASS_SURFACE);
 }
 
@@ -230,4 +247,91 @@ export function plainMaterial(uniforms, params) {
   };
   m.customProgramCacheKey = () => 'storm-plain';
   return m;
+}
+
+/**
+ * The floors' props (people, furniture, the car...): their own vertex colours, lit. Indoors (inside
+ * the tower), the sun barely reaches them: the sun's shadows only cover the roof, so the walls
+ * wouldn't stop it; instead they take a little of it and an indoor fill (uIndoor, the weather's).
+ */
+export function propMaterial(uniforms, { indoor = false } = {}) {
+  const m = plainMaterial(uniforms, { vertexColors: true, roughness: 0.6, metalness: 0 });
+  const base = m.onBeforeCompile;
+  m.onBeforeCompile = (s) => {
+    base(s);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGloss;\nvarying float vGloss;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = aGloss;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uIndoor;\nvarying float vGloss;')
+      // The props' colours are sRGB (the drawing's shaders paint in sRGB): to linear
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= pow(vColor.rgb, vec3(2.2));')
+      // Lacquered parts (aGloss: the car's paint and glass) are smooth and a little metallic
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, vGloss);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = 0.35 * vGloss;')
+      .replace(
+        '#include <aomap_fragment>',
+        indoor
+          ? '#include <aomap_fragment>\nreflectedLight.directDiffuse *= 0.15;\nreflectedLight.directSpecular *= 0.15;\ntotalEmissiveRadiance += diffuseColor.rgb * uIndoor;'
+          : '#include <aomap_fragment>',
+      );
+  };
+  m.customProgramCacheKey = () => (indoor ? 'storm-prop-in' : 'storm-prop');
+  return m;
+}
+
+const FLAT_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+/** A site screen (screen() in ../materials.js): it glows. Shares the drawing's texture and scroll. */
+export function screenMaterial(src) {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: src.uniforms.map, uReady: src.uniforms.uReady, uWin: src.uniforms.uWin ?? { value: new THREE.Vector2(0, 1) } },
+    defines: { ...src.defines },
+    vertexShader: FLAT_VERT,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      uniform float uReady;
+      uniform vec2 uWin;
+      varying vec2 vUv;
+      void main() {
+        vec2 uv = vUv;
+      #ifdef SCROLL
+        uv.y = 1.0 - uWin.x - (1.0 - vUv.y) * uWin.y;
+      #endif
+        vec3 c = mix(vec3(0.17, 0.18, 0.2), texture2D(map, uv).rgb, uReady);
+        gl_FragColor = vec4(pow(c, vec3(2.2)) * 1.3, 1.0);
+      }`,
+  });
+}
+
+/** A logo (logo() in ../materials.js): the artwork in its colour, cut out. */
+export function logoMaterial(src) {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: src.uniforms.map, uReady: src.uniforms.uReady, uColor: src.uniforms.uColor },
+    defines: { ...src.defines },
+    vertexShader: FLAT_VERT,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      uniform float uReady;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        vec4 t = texture2D(map, vUv);
+        float a = t.a * uReady;
+        if (a < 0.01) discard;
+      #ifdef FULL
+        gl_FragColor = vec4(pow(t.rgb, vec3(2.2)) * 0.6, a);
+      #else
+        gl_FragColor = vec4(pow(uColor, vec3(2.2)) * 0.6, a);
+      #endif
+      }`,
+    transparent: true,
+    depthWrite: false,
+  });
 }

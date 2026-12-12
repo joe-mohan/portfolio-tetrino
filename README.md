@@ -68,7 +68,8 @@ src/
       rain.js        GPU rain streaks, slanted by the wind, lit by the floodlight and lightning
       lightning.js   forked bolts, flashes, sheet lightning, thunder (camera shake)
       wind.js        the wind and its gusts: drives the rain, clouds, beam haze and the crane's load
-      weathers.js    the weathers (storm, clearing, golden, night, mist) and the slow loop through them
+      weathers.js    the weathers (sunny, golden, night, mist, storm, clearing) and the slow loop through them
+      city.js        the streets (traffic, street lights), a city of tetromino buildings, the mountains
       post.js        HDR, bloom, film grade, and the fade over the paper
 public/sites/        site screenshots per floor (desktop hero, scrolled section, mobile)
 ```
@@ -98,10 +99,6 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
 - **Neighbours' rooms.** Two neighbouring blocks, placed in the gaps either side of the tower in the
   opening shot, have a corner room cut open: a small office and a living room, furnished with the
   same props (`buildContext()` in building.js).
-- **Roof finale.** Arriving on the roof brings out a sky: the next tetrominoes queued in the sky,
-  clouds and birds
-  circling the crane. They live in the `sky` group and move via `idle` functions (still with
-  reduced motion). Switch: `SKY` in `building.js`.
 - **Roof: a storm** (`world/storm/`, switch: `STORM` in main.js, or `?paper` in the URL). Arriving on
   the roof, the drawing fades into a storm (`REVEAL_TIME` in storm.js) as lightning strikes the crane. Behind it is a physically lit scene at dusk: the same
   tetromino pieces as wet precast concrete (seams, dirt streaks, puddles with rain rings, water
@@ -110,20 +107,35 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
   in, wind-driven rain, storm clouds lit by a low sun breaking through, and lightning.
   - The storm draws the drawing's own pieces: each instanced mesh gets a twin with a PBR material that
     shares its geometry and instance matrices, so the build, the crane and pulled-out wall pieces all
-    carry over. Roles for the crane's pieces (`crane`, `load`, `cargo`) are tagged in `buildRoof()`.
+    carry over. The floors' props (people, furniture, the car, the site screens and logos), the street
+    furniture and the neighbours' rooms get lit twins too, following the drawing's every frame, so they
+    show through the tower's glass (`#buildProps()` in storm.js). Indoors they take an indoor fill
+    light from the weather (`indoor`) rather than the sun. Roles for the crane's pieces (`crane`, `load`, `cargo`) are tagged in `buildRoof()`.
+  - **The city round it** (`storm/city.js`): a street grid in the ground shader, running out to the
+    horizon, one grid with the drawing's ring of streets (`RING`, `BLOCK` in surroundings.js: the
+    neighbourhood is placed inside its blocks, `lot()`, so every street runs through), with
+    moving traffic (the drawing's parked cars stay out of it) and street lights after dark; a low-rise city whose buildings each stand on a tetromino
+    footprint, kept below the camera so the tower stays the hero; two downtowns and a broadcast mast on
+    the skyline (where the roof shot looks: `CAM`, `VIEW`); fields and village lights beyond; and two
+    ranges of mountains lost in the haze. Windows everywhere sit in the middle of 2 x 2 cells, clear
+    of the seams, and light up a tetromino at a time. One instanced mesh for the city, two for the
+    mountains; the storm's camera sees further than the drawing's (`far`).
   - **Wind** (`storm/wind.js`): a breeze left to right with random gusts. It slants the rain, drifts the
     clouds and the beam's haze, and pushes the crane's load: drag `|w - v| (w - v)` on the pendulum,
     so it leans downwind and gusts set it swinging, plus a twist on the cable from the wind's swirl
     (`DRAG`, `TWIST_*` in crane.js). You can still grab and fling it.
   - **Lightning**: a strike every 5-12 s, a quarter of them on the crane; each is two pulses at most
     (photosensitivity), and thunder shakes the camera a little.
-  - **The weather turns** while you stay on the roof (`storm/weathers.js`): storm, clearing, golden
-    hour, night (stars, moonlight, the city lit up), dawn mist, and round again. Each holds 30 s and
+  - **The weather turns** while you stay on the roof (`storm/weathers.js`): it starts on a sunny day,
+    then golden hour, night (stars, moonlight, the city lit up), dawn mist, the storm (with lightning
+    and rain), the clearing after it, and round again. Each holds 30 s and
     blends into the next over 15 s (`HOLD`, `BLEND`); the loop pauses while you're off the roof and
     carries on when you come back. Each weather is a set of values (light, sky, clouds, fog, rain, wetness,
     wind, lit windows, lamps, lightning); add one to `WEATHERS` and `LOOP`. Reflections are re-taken
     every few seconds while the sky changes. With `?debug`: `world.storm.weather('night')` jumps to
     one, `world.storm.cycle.speed = 20` runs the loop fast.
+  - The walls only run with water while it rains; puddles on top faces dry off slowly after (`rain`,
+    `wet`).
   - Rain and clouds drift by the wind added up a frame at a time, and the rain leans into gusts
     gradually (`rainLag`), so nothing jumps when the wind changes.
   - With reduced motion it appears at once and holds still: no falling rain, wind, lightning or
@@ -146,7 +158,7 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
   architectural section: a stack of pencil slices with level markers, the current floor washed in
   its brand colour, a ground line under the lobby and hatched basements (style.css, "Lift").
 - **Props: modelled, not low-poly.** Boxes have softly rounded edges, curved parts are
-  smooth-shaded, and foliage and clouds are lumpy displaced spheres. The Forza car (a silver 90s
+  smooth-shaded, and foliage is lumpy displaced spheres. The Forza car (a silver 90s
   GT coupe, after the one on forza.net) is the one fully smooth model: its body and cabin are
   lofted surfaces (`Shape.surface()`, about 30k triangles in one mesh, built once in ~50 ms) in
   lacquered paint and glass that reflect a photo studio (the `gloss` material, GLOSS in the prop
