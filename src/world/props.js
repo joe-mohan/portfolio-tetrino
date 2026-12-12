@@ -604,7 +604,7 @@ export const word = memo('word', (text, c, px = 0.2) => {
 
 // ---------- Contact signs (lobby) ----------
 
-const ICONS = {
+export const ICONS = {
   linkedin: {
     bg: '#0a66c2',
     px: { w: '#ffffff' },

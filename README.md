@@ -27,6 +27,10 @@ Deep links use each floor's `id` from `floors.js`, e.g. `/#forza`, `/#riot`, `/#
   swings and twists it too, and fights you for it
 - Click toys (`world/toys.js`): the kitchen's pan tosses what's in it, the Riot floor's coins topple
   and restack, and the squirrel bounds off to hide behind the other plant (click again: it comes back)
+- Lobby contact signs on hover (`world/signs.js`): the sign hops and coin-flips in stepped 8-bit
+  frames, the icon's pixels push out of the panel as 3D voxels with a wave running down them, and
+  sparkles twinkle at its corners; it settles flat when the pointer leaves (held still with reduced
+  motion: the pixels just stand out)
 - Touch: pinch to zoom in on a floor; while zoomed in, one finger pans and swipes don't change
   floors (pinch back out or use the lift). Changing floors resets the zoom
 - `↓` `PageDown` `Space` go up, `↑` `PageUp` `Shift+Space` go down; `Home` back to the lobby, `End` to the roof
@@ -150,8 +154,9 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
   white title block) so the first view stands out (`.panel--title` in style.css).
 - **Phones: compact panels.** Only the header strip, title and links show; body text and tags open
   with a "More" button. The lobby shows just the name and a "Swipe up" cue. The panel area sizes to
-  its content; the camera frames the building above the closed panel, and opening "More" just
-  overlays the scene.
+  its content. On the floors the camera comes in close, so the room fills the width (`PHONE_CLOSE`
+  in world.js). The shot is sized against the closed panel; opening "More" slides it up into the
+  space left above the open panel, at the same size, and "Less" slides it back down.
 - **Contact.** LinkedIn, GitHub and email live in `contact` in floors.js. They show as buttons on
   the lobby and roof panels, and as clickable pixel-art signposts by the lobby entrance.
 - **Lift: a section key.** The floor navigation is drawn on the paper like the key on an

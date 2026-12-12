@@ -152,8 +152,14 @@ export class Storm {
 
     this.#buildProps(root, materials, layout);
 
+    // What hangs off the crane (rigging, floodlight, beacons) shows only while the crane does
+    this.craneParts = [];
+    this.craneCable = c.cable;
+    const before = scene.children.length;
     this.#buildRigging(c);
     this.#buildLights(c);
+    const lights = new Set([this.hemi, this.sun, this.sun.target]);
+    this.craneParts = scene.children.slice(before).filter((o) => !lights.has(o));
 
     // Rain: a wide layer round the tower and a near one, big drops close to the lens
     this.rainFar = createRain(U, { count: small ? 4000 : 11000, box: [100, 80, 100], shutter: 0.04, width: 0.02, alpha: 0.32 });
@@ -484,6 +490,12 @@ export class Storm {
     }
 
     // The hook's rigging follows the crane's swing and twist
+    const craneUp = shown(this.craneCable) && !this.craneCable.userData.hidden;
+    // (lights are dimmed rather than hidden: hiding one would rebuild every shader)
+    for (const o of this.craneParts) {
+      if (o.isLight) o.intensity *= craneUp ? 1 : 0;
+      else o.visible = craneUp;
+    }
     this.hook.position.copy(this.pivot);
     this.hook.quaternion.copy(this.crane.q);
 

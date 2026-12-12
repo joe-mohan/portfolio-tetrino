@@ -108,7 +108,8 @@ function setOpen(section, open) {
   if (!more) return;
   more.setAttribute('aria-expanded', String(open));
   more.textContent = open ? 'Less −' : 'More +';
-  // No re-framing: the opened panel just overlays the scene
+  // The floor slides up into the space left above the opened panel (and back down)
+  if (world && !wide.matches) frame({ animate: true });
 }
 
 // ---------- 3D world ----------
@@ -215,11 +216,23 @@ function focusRect() {
   return { x: 0, y: l.bottom, w, h: Math.max(120, p.top - l.bottom) };
 }
 
+/** Phones: the space actually left above the panel, open or not (the shot centres in it). */
+function visibleRect() {
+  const p = panelsEl.getBoundingClientRect();
+  const l = lift.getBoundingClientRect();
+  return { x: 0, y: l.bottom, w: window.innerWidth, h: Math.max(120, p.top - l.bottom) };
+}
+
+/** Frames the world: sized against the closed panel, and on phones centred above the open one. */
+function frame({ animate = false } = {}) {
+  world.setFocus(focusRect(), { centre: wide.matches ? null : visibleRect(), animate });
+}
+
 function layout() {
   sketch?.place(focusRect());
   if (!world) return;
   world.resize(window.innerWidth, window.innerHeight);
-  world.setFocus(focusRect());
+  frame();
 }
 window.addEventListener('resize', layout);
 
@@ -253,7 +266,7 @@ async function goTo(target, { instant = false } = {}) {
   const panel = panels[i];
   if (panel.querySelector('.more')) setOpen(panel, moreOpen);
   panel.hidden = false;
-  if (world && !wide.matches) world.setFocus(focusRect()); // phone panels differ in height
+  if (world && !wide.matches) frame({ animate: true }); // phone panels differ in height
   if (!world) sketch?.place(focusRect());
   panelsEl.scrollTop = 0;
   if (!instant && !reducedMotion) {
@@ -444,6 +457,7 @@ function showToast(text) {
     requestAnimationFrame(() => {
       world.hover(pending.clientX, pending.clientY); // walls ease out under the pointer
       if (world.craneAt(pending.clientX, pending.clientY)) {
+        world.hoverSign(null);
         canvas.style.cursor = 'grab';
         canvas.title = 'Drag to swing it';
         pending = null;
@@ -453,10 +467,15 @@ function showToast(text) {
       const pullable = !tag && world.wallAt(pending.clientX, pending.clientY); // a bulging wall piece
       canvas.style.cursor = (tag && (easterEggs[tag] || contact[tag] || tag === 'coins')) || pullable ? 'pointer' : '';
       canvas.title = contact[tag]?.label ?? '';
+      world.hoverSign(contact[tag] ? tag : null); // the sign's pixel sprite pops out
       pending = null;
     });
   });
-  canvas.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && world?.hover(null));
+  canvas.addEventListener('pointerleave', (e) => {
+    if (e.pointerType !== 'mouse' || !world) return;
+    world.hover(null);
+    world.hoverSign(null);
+  });
   canvas.addEventListener('click', (e) => {
     if (dragged || !world) return; // the end of a drag, not a click
     const tag = world.pick(e.clientX, e.clientY);

@@ -97,14 +97,19 @@ const BUMP = /* glsl */ `
 // The surface of a block: albedo, roughness, metalness, glow and height, by what it is
 const BLOCK_SURFACE = /* glsl */ `
 #include <color_fragment>
-float sSeam;
+float sSeam;     // the groove between blocks: a crisp line, anti-aliased to the pixel
+float sBevel;    // its softened edge, for the shading in the groove (no bump: it aliases into dots)
 {
   float d = 1.0;
   if (vEdge.x > 0.5) d = min(d, vQuv.x);
   if (vEdge.y > 0.5) d = min(d, 1.0 - vQuv.x);
   if (vEdge.z > 0.5) d = min(d, vQuv.y);
   if (vEdge.w > 0.5) d = min(d, 1.0 - vQuv.y);
-  sSeam = 1.0 - smoothstep(0.012, 0.06, d);
+  // Never thinner than about a pixel (it would break into dots far off): wider and fainter instead
+  float aa = max(fwidth(d), 1e-4);
+  float w = max(0.022, aa * 1.1);
+  sSeam = (1.0 - smoothstep(w - aa * 0.6, w + aa * 0.6, d)) * (0.022 / w);
+  sBevel = 1.0 - smoothstep(0.02, 0.045, d);
 }
 float sTop = smoothstep(0.6, 0.95, vCN.y);
 float sGrain = sFbm3(vCW * 1.7);
@@ -140,7 +145,7 @@ if (vKind > 0.5) {
   sAlb *= 1.0 - 0.12 * streak * (1.0 - sTop);
   sRough = 0.8;
 }
-sAlb *= 1.0 - 0.6 * sSeam;
+sAlb *= 1.0 - 0.7 * sSeam;
 // Wet: puddles on top faces (uWet: they dry off slowly after the rain), and while it rains
 // (uRain) the walls darken with water trickling down them
 float sPud = smoothstep(0.42, 0.62, sFbm3(vec3(vCW.x * 0.45, 0.0, vCW.z * 0.45)));
@@ -150,7 +155,7 @@ float sWet = mix(sWalls, uWet * (0.55 + 0.45 * sPud) * smoothstep(0.3, 0.9, sPud
 sAlb *= mix(1.0, 0.45, sWet);
 sRough = mix(sRough, 0.06, sWet * mix(0.75, 1.0, sTop));
 float sPx = length(fwidth(vCW));
-float sH = -sSeam * 0.035 + (sFine - 0.5) * 0.004;
+float sH = (sFine - 0.5) * 0.004;
 sH += uRain * sTop * sPud * ripples(vCW.xz, uTime) * 0.008 * (1.0 - smoothstep(0.03, 0.1, sPx));
 // Windows on the neighbours' walls: one in the middle of each cell (cells are 2 units, on the
 // even grid), with room round it so the seams between blocks never run through a window. A whole
@@ -183,7 +188,19 @@ const GLASS_SURFACE = /* glsl */ `
 #include <color_fragment>
 vec3 sId = floor(vInst * 2.0);
 vec2 q = vQuv;
-float sFrame = max(step(min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)), 0.035), max(step(abs(q.x - 0.5), 0.018), step(abs(q.y - 0.5), 0.018)));
+// The frame and the glazing bars, anti-aliased, and never thinner than about a pixel (they'd
+// break up): wider and lighter instead
+float sFrame;
+{
+  vec2 aa = max(fwidth(q), vec2(1e-4));
+  float edge = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y));
+  float ea = max(aa.x, aa.y);
+  float fw = max(0.04, ea * 1.2);
+  float frame = (1.0 - smoothstep(fw - ea * 0.6, fw + ea * 0.6, edge)) * min(1.0, 0.04 / fw * 1.5);
+  vec2 bw = max(vec2(0.022), aa * 1.2);
+  vec2 bar = (1.0 - smoothstep(bw - aa * 0.6, bw + aa * 0.6, abs(q - 0.5))) * min(vec2(1.0), 0.022 / bw * 1.5);
+  sFrame = max(frame, max(bar.x, bar.y));
+}
 float sOn = step(1.0 - uGlassOn, sHash13(sId + 0.37));
 vec3 sLamp = mix(vec3(1.0, 0.58, 0.28), vec3(0.7, 0.82, 1.0), step(0.85, sHash13(sId + 5.1)));
 // The room behind shows through (storm.js draws the floors' props); lit rooms add a soft glow from
@@ -194,8 +211,8 @@ float sDrops = sNoise3(vec3(q * vec2(9.0, 2.5) + vec2(0.0, uTime * 0.6), sId.x))
 float sRough = mix(0.03 + 0.12 * uRain * smoothstep(0.6, 0.8, sDrops), 0.45, sFrame);
 float sMetal = mix(0.0, 0.8, sFrame);
 float sH = 0.0;
-diffuseColor.rgb = mix(vec3(0.012, 0.015, 0.02), vec3(0.035), sFrame);
-diffuseColor.a = mix(0.22, 1.0, sFrame); // clear glass, solid frame
+diffuseColor.rgb = mix(vec3(0.012, 0.015, 0.02), vec3(0.02), sFrame);
+diffuseColor.a = mix(0.14, 1.0, sFrame); // clear glass, solid frame
 `;
 
 const FINISH = {
@@ -223,7 +240,7 @@ export function blockMaterial(uniforms) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
   // Seams hold dirt and miss the sky: less ambient light in them
   return patch(m, uniforms, 'storm-block', BLOCK_SURFACE, {
-    '#include <aomap_fragment>': '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.0 - 0.5 * sSeam;\nreflectedLight.indirectSpecular *= 1.0 - 0.6 * sSeam;',
+    '#include <aomap_fragment>': '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.0 - 0.5 * max(sSeam, sBevel * 0.5);\nreflectedLight.indirectSpecular *= 1.0 - 0.6 * max(sSeam, sBevel * 0.5);',
   });
 }
 
@@ -272,7 +289,19 @@ export function propMaterial(uniforms, { indoor = false } = {}) {
       .replace(
         '#include <aomap_fragment>',
         indoor
-          ? '#include <aomap_fragment>\nreflectedLight.directDiffuse *= 0.15;\nreflectedLight.directSpecular *= 0.15;\ntotalEmissiveRadiance += diffuseColor.rgb * uIndoor;'
+          ? `#include <aomap_fragment>
+            reflectedLight.directDiffuse *= 0.15;
+            reflectedLight.directSpecular *= 0.15;
+            // The room's own light, shaded: a soft key from the ceiling lights (above and towards
+            // the camera's side), a weaker bounce off the floor, and darker underneath
+            {
+              vec3 wn = inverseTransformDirection(normal, viewMatrix);
+              float key = max(dot(wn, normalize(vec3(0.35, 1.0, 0.6))), 0.0);
+              float side = max(dot(wn, normalize(vec3(-0.7, 0.2, 0.3))), 0.0);
+              float under = smoothstep(0.0, -0.8, wn.y);
+              float shade = 0.08 + 1.25 * key + 0.22 * side - 0.06 * under;
+              totalEmissiveRadiance += diffuseColor.rgb * uIndoor * shade;
+            }`
           : '#include <aomap_fragment>',
       );
   };

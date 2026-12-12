@@ -14,6 +14,7 @@ import { tickProps } from './settle.js';
 import { Ripple } from './ripple.js';
 import { Crane } from './crane.js';
 import { Toys } from './toys.js';
+import { Signs } from './signs.js';
 
 
 // Perspective camera orbiting the tower's axis. Start pose: a three-quarter view from +x/+z.
@@ -41,6 +42,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // Portrait screens (phones): fit the floor's walls exactly, just inside the screen's sides, rather
 // than the rough fit used on wider screens (which leaves a floor small, with paper above and below).
 const PORTRAIT_MARGIN = 8; // CSS px between the walls and each side of the screen
+const PHONE_CLOSE = 0.4; // phones: floors framed closer than fitting the whole box, so the room fills the width
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _p = new THREE.Vector3();
@@ -135,7 +137,8 @@ export class World {
     mark('pieces');
 
     this.size = { w: 1, h: 1 };
-    this.focus = { x: 0, y: 0, w: 1, h: 1 };
+    this.focus = { x: 0, y: 0, w: 1, h: 1 }; // sizes the shot (clear of the UI)
+    this.centre = null; // where it's centred, if not the focus rect's middle (phones: above an opened panel)
     this.view = { y: 0, span: 10, m: 1, w: 10, el: START_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
     this.orbit = { az: 0, el: 0 }; // the viewer's drag, added to the stop's own angle
     this.lens = { z: 1, x: 0, y: 0 }; // the viewer's pinch zoom and pan (CSS px), on top of the shot
@@ -147,6 +150,8 @@ export class World {
     this.roofGroup = this.groups.group('roof');
     // Click toys on the floors: the pan, the coin piles, the squirrel (toys.js)
     this.toys = new Toys(this.props, { reducedMotion });
+    // The lobby's contact signs pop a pixel sprite on hover (signs.js)
+    this.signs = new Signs(this.props, { reducedMotion });
     this.towerBox = new THREE.Box3(new THREE.Vector3(-this.layout.W / 2, -50, -this.layout.W / 2), new THREE.Vector3(this.layout.W / 2, this.layout.totalH, this.layout.W / 2));
     this.index = -1;
     this.raycaster = new THREE.Raycaster();
@@ -177,6 +182,7 @@ export class World {
       if (this.ripple?.tick(now)) this.needsRender = true;
       if (this.crane.tick(now, this.#craneLive())) this.needsRender = true;
       if (this.toys.tick(now)) this.needsRender = true;
+      if (this.signs.tick(now / 1000)) this.needsRender = true;
       // The storm's wind on the crane's load (only while the storm shows)
       const storm = this.storm?.active ? this.storm : null;
       const wind = storm?.windXZ;
@@ -373,9 +379,18 @@ export class World {
   }
 
   /** The screen rectangle (CSS px) the building should be centred in, clear of the UI. */
-  setFocus(rect) {
+  setFocus(rect, { centre = null, animate = false } = {}) {
     this.focus = rect;
-    this.#applyCamera();
+    // centre: the rect to centre the shot in, if not `rect` (the shot keeps the size `rect` gives
+    // it, and slides there: phones' "More" opens the panel over the scene, and the floor moves up)
+    const to = centre ?? rect;
+    gsap.killTweensOf(this.centreAt ?? {});
+    if (!animate || !this.centreAt || this.reducedMotion) {
+      this.centreAt = { x: to.x + to.w / 2, y: to.y + to.h / 2 };
+      this.#applyCamera();
+      return;
+    }
+    gsap.to(this.centreAt, { x: to.x + to.w / 2, y: to.y + to.h / 2, duration: 0.5, ease: 'power2.inOut', onUpdate: () => this.#applyCamera() });
   }
 
   #targetsFor(step) {
@@ -440,8 +455,8 @@ export class World {
 
     // Put the target at the centre of the focus rect (clear of the UI): render the canvas as a
     // window into a larger virtual frame that is centred on the focus rect.
-    const cx = f.x + f.w / 2;
-    const cy = f.y + f.h / 2;
+    const cx = this.centreAt?.x ?? f.x + f.w / 2;
+    const cy = this.centreAt?.y ?? f.y + f.h / 2;
     const VW = 2 * Math.max(cx, W - cx);
     const VH = 2 * Math.max(cy, H - cy);
     const cam = this.camera;
@@ -460,7 +475,7 @@ export class World {
       // Phones (not desktop's taller-than-wide gap); floors only, the roof shows the whole tower.
       // Framed from the shot's own angle, not the viewer's drag, so turning doesn't change the zoom.
       // Shots that pull back (zoom over 1) stay fitted; close-ups still go closer.
-      dist = this.#fitFloor(target, START_AZ + this.view.az, this.view.el, focal, f) * Math.min(1, this.view.zoom ?? 1);
+      dist = this.#fitFloor(target, START_AZ + this.view.az, this.view.el, focal, f) * Math.min(1, this.view.zoom ?? 1) * PHONE_CLOSE;
     } else {
       dist = Math.max(h / f.h, this.view.w / f.w) * focal * (this.view.zoom ?? 1);
     }
@@ -539,6 +554,7 @@ export class World {
     // The floor being opened drops its props in; the one being closed lifts them out (groups.js)
     if (prev === 0 && step !== 0) this.crane.hangStill(); // the roof clears from how it was built
     if (step !== prev) this.toys.finish(); // toys back in place before their floor goes
+    if (step !== prev) this.signs.finish();
     hooks.arriving = !now && step > 0 && step !== prev ? `f${step - 1}-rest` : null;
     hooks.leaving = !now && prev > 0 && step !== prev ? `f${prev - 1}-rest` : null;
     hooks.reducedMotion = this.reducedMotion;
@@ -743,6 +759,11 @@ export class World {
   /** True while the crane owns the pointer (swipes and drags mustn't do anything else). */
   get craneBusy() {
     return this.crane.busy;
+  }
+
+  /** The pointer is over this contact sign's tag (or none): its pixel sprite pops out (signs.js). */
+  hoverSign(tag) {
+    this.signs.hover(tag);
   }
 
   /** Returns the tag of the visible prop under a screen point, if it has one. */

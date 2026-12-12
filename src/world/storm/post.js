@@ -37,7 +37,7 @@ void main() {
   col = aces(col);
   col = toSRGB(col);
   col *= 1.0 - 0.4 * smoothstep(0.45, 1.0, length(cc * vec2(aspect, 1.0)) / (0.5 * length(vec2(aspect, 1.0))));
-  col += (sHash12(uv * uRes + fract(uTime * 7.31) * 100.0) - 0.5) * 0.04;
+  col += (sHash12(uv * uRes + fract(uTime * 7.31) * 100.0) - 0.5) * 0.025;
 
   // The transition: a plain crossfade over the drawing
   gl_FragColor = vec4(col, uMix);
