@@ -75,7 +75,8 @@ export function sceneApi(ctx, y0, group, { parent = ctx.root, mono = false } = {
       root.add(mesh);
       props.push(mesh);
       mesh.userData.dropDelay = dropDelay(x, z, y);
-      groups.add(group, propItem(mesh, { delay: mesh.userData.dropDelay }));
+      // Things standing on the floor settle as they land (settle.js); not ones on walls or tables
+      groups.add(group, propItem(mesh, { delay: mesh.userData.dropDelay, settle: y <= 0.3 }));
       return mesh;
     },
     /**
@@ -102,8 +103,12 @@ export function sceneApi(ctx, y0, group, { parent = ctx.root, mono = false } = {
       groups.add(group, propItem(m, { drop: false }));
       return m;
     },
-    /** Wash over the whole interior floor. */
+    /**
+     * Wash over the whole interior floor. Not in the white-model look: a grey square under grey
+     * props makes them harder to see, so the slab's own white shows instead.
+     */
     floor(colour, strength = 0.75) {
+      if (mono) return null;
       return glaze(flat(12, 12), 0, 0, 0.01, materials.wash(tone(colour), 'rect', strength));
     },
     /**

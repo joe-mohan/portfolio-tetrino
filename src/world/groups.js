@@ -1,4 +1,5 @@
 import gsap from "gsap";
+import { settleProp, stopProp } from "./settle.js";
 
 // Animation groups. Everything that appears or disappears together (a floor's front walls,
 // the rest of a floor, the roof) is a group with a `progress` from 0 (built) to 1 (gone).
@@ -106,7 +107,7 @@ const DROP_AT = 0.47;
  * drop: false for things that only fade (floor washes). delay: when it drops, in seconds after
  * its floor lands (stage.js staggers these across the room).
  */
-export function propItem(obj, { early = true, drop = true, delay = 0 } = {}) {
+export function propItem(obj, { early = true, drop = true, delay = 0, settle = false } = {}) {
   const state = { fade: 1, h: 0 }; // h: height above its place, 0..1 of RISE
   const y0 = obj.position.y;
   let target = null; // null until the first update: then it snaps, no animation on page load
@@ -137,6 +138,7 @@ export function propItem(obj, { early = true, drop = true, delay = 0 } = {}) {
       const first = target === null;
       target = next;
       gsap.killTweensOf(state);
+      stopProp(obj);
       if (first) {
         place(0);
         return set(next);
@@ -152,6 +154,7 @@ export function propItem(obj, { early = true, drop = true, delay = 0 } = {}) {
           delay,
           ease: "none",
           onUpdate: () => (place(state.h), redraw()),
+          onComplete: () => settle && settleProp(obj), // lands with a little squash and sway
         });
       } else if (
         moving &&

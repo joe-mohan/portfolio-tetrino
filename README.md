@@ -19,6 +19,11 @@ Deep links use each floor's `id` from `floors.js`, e.g. `/#forza`, `/#riot`, `/#
   floor per gesture; scrolling up goes down. Floors are built on top as you arrive
 - Drag to look around (mouse: any direction; touch: sideways only). The camera stays in front of
   the two walls that open up
+- Mouse: the tower's outside walls ease out under the pointer and wobble back, and clicking a
+  bulging piece pulls it out of the wall for good; a window's glass pops out once half its frame has
+  gone (a reload puts them all back) (`world/ripple.js`);
+  pieces and props settle with a little spring as they land (`world/settle.js`)
+- Roof: drag the piece hanging from the crane to swing it (`world/crane.js`)
 - Touch: pinch to zoom in on a floor; while zoomed in, one finger pans and swipes don't change
   floors (pinch back out or use the lift). Changing floors resets the zoom
 - `↓` `PageDown` `Space` go up, `↑` `PageUp` `Shift+Space` go down; `Home` back to the lobby, `End` to the roof

@@ -294,15 +294,44 @@ new Navigator({
   step: (d) => goTo(current - d),
   jump: (where) => goTo(where === 'first' ? START : 0),
   isBusy: () => busy,
-  isZoomed: () => !!world?.zoomed,
+  isZoomed: () => !!world?.zoomed || !!world?.craneBusy, // (or swinging the crane's hook)
   scrollerSelector: '.panels',
 });
+
+// ---------- Crane (roof): drag the piece on the hook to swing it ----------
+// Registered before the orbit handlers, so a press on the hook's piece is the crane's alone.
+let dragged = false;
+{
+  let hold = null; // { id, x, y, moved }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !world || hold || !world.craneGrab(e.clientX, e.clientY)) return;
+    e.stopImmediatePropagation();
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('is-dragging');
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!hold || e.pointerId !== hold.id) return;
+    e.stopImmediatePropagation();
+    if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 6) hold.moved = true;
+    world.craneDrag(e.clientX, e.clientY);
+  });
+  const end = (e) => {
+    if (!hold || e.pointerId !== hold.id) return;
+    e.stopImmediatePropagation();
+    world.craneRelease();
+    dragged = true; // not a click on a prop underneath
+    hold = null;
+    canvas.classList.remove('is-dragging');
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+}
 
 // ---------- Orbit: drag to look around; pinch to zoom (touch) ----------
 // Mouse: drag in any direction. Touch: sideways only, since vertical swipes change floors.
 // Two fingers pinch to zoom and pan; while zoomed in, one finger pans and swipes don't change
 // floors (pinch back out, or use the lift). Moving floors resets the zoom.
-let dragged = false;
 {
   let drag = null;
   const touches = new Map(); // pointerId -> { x, y }
@@ -402,15 +431,25 @@ function showToast(text) {
     pending = e;
     if (!first) return;
     requestAnimationFrame(() => {
+      world.hover(pending.clientX, pending.clientY); // walls ease out under the pointer
+      if (world.craneAt(pending.clientX, pending.clientY)) {
+        canvas.style.cursor = 'grab';
+        canvas.title = 'Drag to swing it';
+        pending = null;
+        return;
+      }
       const tag = world.pick(pending.clientX, pending.clientY);
-      canvas.style.cursor = tag && (easterEggs[tag] || contact[tag]) ? 'pointer' : '';
+      const pullable = !tag && world.wallAt(pending.clientX, pending.clientY); // a bulging wall piece
+      canvas.style.cursor = (tag && (easterEggs[tag] || contact[tag])) || pullable ? 'pointer' : '';
       canvas.title = contact[tag]?.label ?? '';
       pending = null;
     });
   });
+  canvas.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && world?.hover(null));
   canvas.addEventListener('click', (e) => {
     if (dragged || !world) return; // the end of a drag, not a click
     const tag = world.pick(e.clientX, e.clientY);
+    if (!tag && world.pullWallAt(e.clientX, e.clientY)) return; // pulled a piece out of the wall
     if (tag && contact[tag]) {
       const { href } = contact[tag];
       if (href.startsWith('mailto:')) location.href = href;

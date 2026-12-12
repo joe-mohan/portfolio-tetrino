@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { rgb } from './rng.js';
+import { hooks } from './groups.js';
+import { spring, squashAbout, PIECE_SQUASH, SETTLE_TIME } from './settle.js';
 
 // Units: 1 = one cube. A piece is any set of cells matching one of these shapes in any of the
 // 24 cube rotations (which covers every tetromino orientation in every wall plane, including
@@ -109,6 +111,8 @@ const _t = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
+const _sq = new THREE.Matrix4();
+const _push = new THREE.Matrix4();
 // How far pieces travel (in cells) before vanishing / after spawning; enough to leave the frame.
 const RISE_MIN = 14;
 const RISE_VARY = 1; // all the same, so a falling piece never overtakes the row below it
@@ -127,6 +131,7 @@ const smooth = (a, b, x) => {
 export class PieceSystem {
   records = [];
   meshes = [];
+  settling = new Set(); // pieces springing after they land (settle.js)
 
   constructor(groups) {
     this.groups = groups;
@@ -157,6 +162,7 @@ export class PieceSystem {
     centre.divideScalar(cells.length).multiplyScalar(scale);
     const top = (Math.max(...cells.map((c) => c[1])) + 1) * scale;
     const rec = this.#record(hit.name, base, centre, top, AXES[axis], group, tone, tint);
+    rec.bottom = Math.min(...cells.map((c) => c[1])) * scale; // squashes about this when it lands
     rec.kind = kind;
     rec.cells = cells.map((c) => [...c]); // for checking (window.world in ?debug)
     return rec;
@@ -167,7 +173,9 @@ export class PieceSystem {
     const base = new THREE.Matrix4().makeRotationY(rotY).setPosition(...pos);
     const centre = new THREE.Vector3(...pos);
     const axis = new THREE.Vector3(0, 0, 1).applyAxisAngle(AXES.y, rotY);
-    return this.#record('pane', base, centre, centre.y + 1, axis, group, 0, null);
+    const rec = this.#record('pane', base, centre, centre.y + 1, axis, group, 0, null);
+    rec.bottom = centre.y - 1;
+    return rec;
   }
 
   #record(shape, base, centre, top, axis, group, tone, tint) {
@@ -195,7 +203,7 @@ export class PieceSystem {
   }
 
   #write(r, t) {
-    const flash = smooth(0, 0.12, t) * (1 - smooth(0.3, 0.55, t));
+    const flash = r.flash ?? smooth(0, 0.12, t) * (1 - smooth(0.3, 0.55, t)); // r.flash: ripple.js
     const m = clamp01((t - 0.2) / 0.8);
     // Like gravity in the game: constant speed, whole cells at a time, straight up or down.
     const cells = Math.floor(m * r.rise + 1e-6);
@@ -205,7 +213,7 @@ export class PieceSystem {
     // back in its final orientation before it gets near its neighbours.
     const high = clamp01((cells - TURN_CLEAR) / Math.max(1, r.rise - TURN_CLEAR));
     const done = n ? Math.min(n, Math.ceil(high * n)) : 0;
-    const s = t >= 1 ? 1e-4 : 1; // spawn / vanish instantly; never 0, keeps raycasting happy
+    const s = t >= 1 || r.removed ? 1e-4 : 1; // r.removed: pulled out of the wall (ripple.js), for good // spawn / vanish instantly; never 0, keeps raycasting happy
     _p.copy(r.centre);
     _p.y += cells;
     _q.setFromAxisAngle(r.axis, Math.sign(r.turns) * done * (Math.PI / 2));
@@ -213,11 +221,53 @@ export class PieceSystem {
     _m.compose(_p, _q, _s);
     _t.makeTranslation(-r.centre.x, -r.centre.y, -r.centre.z);
     _m.multiply(_t).multiply(r.base);
+    // A free pose (crane.js: swinging on the hook): its centre moved and turned by r.pose
+    if (r.pose && t < 1) _m.copy(r.pose).multiply(_t).multiply(r.base);
+    // Landing while building (t falling to the last cell): start its settle; leaving cancels it
+    const now = this.now || performance.now(); // the frame's time (tick), so the spring runs on one clock
+    if (r.t !== undefined && t < r.t && cells === 0 && r.lift > 0 && !hooks.reducedMotion) {
+      r.landed = now;
+      this.settling.add(r);
+    } else if (t > (r.t ?? 0)) {
+      r.landed = 0;
+    }
+    if (r.push && cells === 0) _m.premultiply(_push.makeTranslation(r.push.x, r.push.y, r.push.z)); // ripple.js
+    if (r.landed && cells === 0) {
+      const k = spring((now - r.landed) / 1000);
+      if (k) _m.premultiply(squashAbout(r.centre.x, r.bottom, r.centre.z, k * PIECE_SQUASH, _sq));
+    }
     r.mesh.setMatrixAt(r.index, _m);
     r.mesh.geometry.attributes.aFx.setX(r.index, flash);
     r.mesh.userData.dirty = true;
-    r.hidden = t >= 1;
+    r.hidden = t >= 1 || !!r.removed;
     r.t = t;
+    r.lift = cells; // cells above its place
+  }
+
+  /** Redraws a piece where it is now (after changing its pose). */
+  write(r) {
+    this.#write(r, r.t ?? 0);
+  }
+
+  /** Moves a standing piece `d` cells along `dir` from its place (null: back in place). */
+  nudge(r, dir, d = 0) {
+    if (dir) (r.push ??= new THREE.Vector3()).copy(dir).multiplyScalar(d);
+    else r.push = null;
+    this.#write(r, r.t);
+  }
+
+  /** Moves settling pieces on; true if any moved (the world then redraws). */
+  tick(now) {
+    this.now = now;
+    if (!this.settling.size) return false;
+    for (const r of this.settling) {
+      if (!r.landed || now - r.landed > SETTLE_TIME * 1000) {
+        r.landed = 0;
+        this.settling.delete(r);
+      }
+      this.#write(r, r.t);
+    }
+    return true;
   }
 
   build(materials) {

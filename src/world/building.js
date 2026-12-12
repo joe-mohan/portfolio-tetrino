@@ -81,9 +81,10 @@ export function buildTower(ctx, floorDefs) {
   });
 
   const roofY = N * FLOOR_H;
-  const craneTop = buildRoof(ctx, roofY, rand);
+  const crane = buildRoof(ctx, roofY, rand);
+  const craneTop = crane.top;
   if (SKY) buildSky(ctx, craneTop, floorDefs.map((d) => scenes[d.scene].accent));
-  return { W: FOOTPRINT, FLOOR_H, totalH: craneTop, floors };
+  return { W: FOOTPRINT, FLOOR_H, totalH: craneTop, floors, crane };
 }
 
 /**
@@ -262,7 +263,10 @@ function buildSky(ctx, top, accents) {
   }
 }
 
-/** Roof: slab, parapet and a crane lifting the next piece. Returns the top height. */
+/**
+ * Roof: slab, parapet and a crane lifting the next piece. Returns what crane.js needs to swing
+ * the hook: the top height, the pivot, the cable and its length, and the piece on the hook.
+ */
 function buildRoof(ctx, roofY, rand) {
   const { pieces, root, groups, materials } = ctx;
   const add = (cells, axis) => pieces.add(cells, 'roof', { axis, tone: tone(rand) });
@@ -284,12 +288,15 @@ function buildRoof(ctx, roofY, rand) {
   const jibY = deck + 12;
   for (let k = 0; k < 3; k++) add(line(4, (j) => [-7 + k * 4 + j, jibY, z]), 'z');
   add([[-7, jibY - 2, z], [-6, jibY - 2, z], [-7, jibY - 1, z], [-6, jibY - 1, z]], 'z');
-  // The piece on the hook: a T, point down
+  // The piece on the hook (a T, point down), hanging from a cable off the jib's underside. The
+  // cable hangs from its pivot so it can swing (crane.js).
   const hookY = deck + 5;
-  add([[2, hookY + 1, z], [3, hookY + 1, z], [4, hookY + 1, z], [3, hookY, z]], 'z');
-  const cable = new THREE.Mesh(new THREE.BoxGeometry(0.05, jibY - hookY - 2, 0.05), materials.line);
-  cable.geometry.translate(0, (jibY - hookY - 2) / 2, 0);
-  cable.position.set(3.5, hookY + 2, z + 0.5);
+  const hook = add([[2, hookY + 1, z], [3, hookY + 1, z], [4, hookY + 1, z], [3, hookY, z]], 'z');
+  const pivot = new THREE.Vector3(3.5, jibY, z + 0.5);
+  const length = jibY - hookY - 2; // to the top of the piece
+  const cable = new THREE.Mesh(new THREE.BoxGeometry(0.05, length, 0.05), materials.line);
+  cable.geometry.translate(0, -length / 2, 0);
+  cable.position.copy(pivot);
   root.add(cable);
   groups.add('roof', propItem(cable));
 
@@ -298,5 +305,5 @@ function buildRoof(ctx, roofY, rand) {
   add([[-3, deck, 3], [-2, deck, 3], [-1, deck, 3], [-1, deck, 2]], 'y');
   for (const y of [deck, deck + 1]) add([[3, y, -2], [4, y, -2], [3, y, -1], [4, y, -1]], 'y');
 
-  return jibY + 1;
+  return { top: jibY + 1, pivot, length, cable, hook };
 }
