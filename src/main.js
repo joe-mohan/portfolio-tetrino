@@ -440,7 +440,7 @@ function showToast(text) {
       }
       const tag = world.pick(pending.clientX, pending.clientY);
       const pullable = !tag && world.wallAt(pending.clientX, pending.clientY); // a bulging wall piece
-      canvas.style.cursor = (tag && (easterEggs[tag] || contact[tag])) || pullable ? 'pointer' : '';
+      canvas.style.cursor = (tag && (easterEggs[tag] || contact[tag] || tag === 'coins')) || pullable ? 'pointer' : '';
       canvas.title = contact[tag]?.label ?? '';
       pending = null;
     });
@@ -454,7 +454,10 @@ function showToast(text) {
       const { href } = contact[tag];
       if (href.startsWith('mailto:')) location.href = href;
       else window.open(href, '_blank', 'noopener');
-    } else if (tag && easterEggs[tag]) showToast(easterEggs[tag]);
+    } else if (tag) {
+      if (easterEggs[tag]) showToast(easterEggs[tag]);
+      world.poke(); // its physics toy, if it has one (toys.js)
+    }
   });
 }
 

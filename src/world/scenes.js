@@ -22,6 +22,27 @@ function someone(r, opts = {}) {
   return P.person({ shirt: pick(r, SHIRTS), skin: pick(r, SKIN), hair: pick(r, HAIR), legs: pick(r, LEGS), style: pick(r, STYLES), ...opts });
 }
 
+/**
+ * A pile of coins on the floor at (x, z), turned by rot: a stack of five, a stack of two and
+ * one on its own (the old single coins prop, as separate coins so they can topple: toys.js).
+ * Clicking any of them topples the pile (`pile` names it).
+ */
+function coinPile(a, x, z, rot, pile) {
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  const at = (dx, dz) => [x + dx * c + dz * s, z - dx * s + dz * c];
+  const spots = [
+    ...[0, 1, 2, 3, 4].map((i) => [(i % 2) * 0.02, 0, i * 0.055]),
+    ...[0, 1].map((i) => [0.32, 0.1, i * 0.055]),
+    [-0.25, 0.22, 0],
+  ];
+  spots.forEach(([dx, dz, y], i) => {
+    const [px, pz] = at(dx, dz);
+    const m = a.put(P.coin(), px, pz, { y, rot, tag: 'coins', shadow: i === 0 ? 0.4 : 0 });
+    m.userData.pile = pile;
+  });
+}
+
 export const scenes = {
   riot: {
     accent: RED,
@@ -46,8 +67,8 @@ export const scenes = {
       // Rewards: chests and coins
       a.put(P.chest(), -4.6, 4.4, { rot: 0.4, shadow: 0.7 });
       a.put(P.chest(), 4.4, -4.6, { rot: -0.3, shadow: 0.7 });
-      a.put(P.coins(), -3.3, 4.9, { shadow: 0.4 });
-      a.put(P.coins(), 3.4, 3.8, { rot: 1.2, shadow: 0.4 });
+      coinPile(a, -3.3, 4.9, 0, 'coins-a');
+      coinPile(a, 3.4, 3.8, 1.2, 'coins-b');
       // Riot Account sign-in
       a.put(P.padlock(), 4.2, 0.8, { shadow: 0.6 });
       a.put(P.plant(true), -5.2, -5.2, { shadow: 0.5 });
@@ -107,7 +128,11 @@ export const scenes = {
       a.put(P.beanbag('#4a6fa5'), 2.4, 1.8, { shadow: 0.6 });
       // Plants, and the squirrel hiding behind one
       a.put(P.plant(true), 4.6, -4.9, { shadow: 0.6 });
-      a.put(P.squirrel(), 3.7, -4.3, { rot: 0.9, tag: 'squirrel', s: 1.1, shadow: 0.4 });
+      const sq = a.put(P.squirrel(), 3.7, -4.3, { rot: 0.9, tag: 'squirrel', s: 1.1, shadow: 0.4 });
+      // Click it and it bounds off to hide behind the other plant, clear of the people and
+      // beanbags (toys.js); click again and it comes back
+      sq.userData.hops = [[5.1, -2.6], [5.2, -0.4], [5.1, 1.8], [4.5, 3.7]];
+      sq.userData.hideRot = -2.4; // tucked behind the plant, facing out
       a.put(P.plant(), 4.8, 4.6, { shadow: 0.45 });
     },
   },
@@ -248,7 +273,8 @@ scenes.kitchen = {
     a.put(P.hood(), -1.5, -6, { y: 2.6 });
     a.put(P.pot(P.COPPER), -2.3, -5.6, { y: 0.96 });
     a.put(P.pot(), -1.25, -5.6, { y: 0.96, s: 0.8 });
-    a.put(P.pan(), -0.6, -5.35, { y: 0.96, rot: 0.4, tag: 'pan' });
+    a.put(P.pan(), -0.6, -5.35, { y: 0.96, rot: 0.4, tag: 'pan' }).userData.toy = 'pan';
+    a.put(P.panFood(), -0.6, -5.35, { y: 1.02, rot: 0.4, tag: 'pan' }).userData.toy = 'panFood'; // tossed (toys.js)
     a.put(someone(r, { ...whites }), -1.5, -4.4, { rot: Math.PI, shadow: 0.5 });
     // Pantry, walk-in fridge and the ticket rail
     a.put(P.pantryShelf(), 3, -6, { shadow: 0.8 });

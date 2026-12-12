@@ -13,6 +13,7 @@ import { buildScenes } from './exhibit.js';
 import { tickProps } from './settle.js';
 import { Ripple } from './ripple.js';
 import { Crane } from './crane.js';
+import { Toys } from './toys.js';
 
 
 // Perspective camera orbiting the tower's axis. Start pose: a three-quarter view from +x/+z.
@@ -137,6 +138,8 @@ export class World {
     // The roof crane's hook: grab the piece on it and swing it (crane.js)
     this.crane = new Crane(this.pieces, this.layout.crane, { reducedMotion });
     this.roofGroup = this.groups.group('roof');
+    // Click toys on the floors: the pan, the coin piles, the squirrel (toys.js)
+    this.toys = new Toys(this.props, { reducedMotion });
     this.towerBox = new THREE.Box3(new THREE.Vector3(-this.layout.W / 2, -50, -this.layout.W / 2), new THREE.Vector3(this.layout.W / 2, this.layout.totalH, this.layout.W / 2));
     this.index = -1;
     this.raycaster = new THREE.Raycaster();
@@ -171,6 +174,7 @@ export class World {
       if (tickProps(now)) this.needsRender = true;
       if (this.ripple?.tick(now)) this.needsRender = true;
       if (this.crane.tick(now, this.#craneLive())) this.needsRender = true;
+      if (this.toys.tick(now)) this.needsRender = true;
       this.pieces.flush();
       if (!this.needsRender) {
         last = 0;
@@ -376,6 +380,11 @@ export class World {
   }
 
   /** Drag to look around (CSS px). Limited so the open walls always face the camera. */
+  /** Clicked a prop (the last one pick() found): plays its toy, if it has one. */
+  poke() {
+    return this.toys.poke(this.picked);
+  }
+
   orbitBy(dx, dy) {
     this.orbit.az = clamp(this.orbit.az + dx * ORBIT_SPEED, -AZ_LIMIT - this.view.az, AZ_LIMIT - this.view.az);
     this.orbit.el = clamp(this.orbit.el + dy * ORBIT_SPEED, EL_MIN - this.view.el, EL_MAX - this.view.el);
@@ -490,6 +499,7 @@ export class World {
 
     // The floor being opened drops its props in; the one being closed lifts them out (groups.js)
     if (prev === 0 && step !== 0) this.crane.hangStill(); // the roof clears from how it was built
+    if (step !== prev) this.toys.finish(); // toys back in place before their floor goes
     hooks.arriving = !now && step > 0 && step !== prev ? `f${step - 1}-rest` : null;
     hooks.leaving = !now && prev > 0 && step !== prev ? `f${prev - 1}-rest` : null;
     hooks.reducedMotion = this.reducedMotion;
@@ -692,6 +702,7 @@ export class World {
         return null; // a wall is in the way
       }
       if (hit.object.userData.hidden || !shown(hit.object)) continue;
+      this.picked = hit.object; // for poke()
       return hit.object.userData.tag ?? null;
     }
     return null;

@@ -24,6 +24,8 @@ Deep links use each floor's `id` from `floors.js`, e.g. `/#forza`, `/#riot`, `/#
   gone (a reload puts them all back) (`world/ripple.js`);
   pieces and props settle with a little spring as they land (`world/settle.js`)
 - Roof: drag the piece hanging from the crane to swing it (`world/crane.js`)
+- Click toys (`world/toys.js`): the kitchen's pan tosses what's in it, the Riot floor's coins topple
+  and restack, and the squirrel bounds off to hide behind the other plant (click again: it comes back)
 - Touch: pinch to zoom in on a floor; while zoomed in, one finger pans and swipes don't change
   floors (pinch back out or use the lift). Changing floors resets the zoom
 - `↓` `PageDown` `Space` go up, `↑` `PageUp` `Shift+Space` go down; `Home` back to the lobby, `End` to the roof

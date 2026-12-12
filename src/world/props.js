@@ -379,11 +379,10 @@ export const chest = memo('chest', () => {
   return s.build();
 });
 
-export const coins = memo('coins', () => {
+/** One coin, lying flat on its base. Piles of them are laid out in scenes.js (coinPile). */
+export const coin = memo('coin', () => {
   const s = new Shape();
-  for (let i = 0; i < 5; i++) s.cyl(0.14, 0.14, 0.05, 7, GOLD, { y: i * 0.055, x: (i % 2) * 0.02 });
-  for (let i = 0; i < 2; i++) s.cyl(0.14, 0.14, 0.05, 7, GOLD, { x: 0.32, y: i * 0.055, z: 0.1 });
-  s.cyl(0.14, 0.14, 0.05, 7, GOLD, { x: -0.25, z: 0.22 });
+  s.cyl(0.14, 0.14, 0.05, 7, GOLD);
   return s.build();
 });
 
@@ -673,14 +672,21 @@ export const pot = memo('pot', (c = STEEL) => {
 });
 
 /** Frying pan mid-flambé. */
+/** The pan and its flames; the food in it is panFood, so it can be tossed (toys.js). */
 export const pan = memo('pan', () => {
   const s = new Shape();
   s.cyl(0.26, 0.2, 0.08, 8, '#3a3d44');
   s.box(0.45, 0.04, 0.06, '#3a3d44', { x: 0.46, y: 0.05 });
-  s.ball(0.15, 0, '#e0a526', { y: 0.08, sy: 0.4 });
   for (const [x, z, h, c] of [[0, 0, 0.55, '#f08a24'], [-0.12, 0.08, 0.38, '#f2d94e'], [0.12, -0.05, 0.42, '#e4572e'], [0.05, 0.12, 0.3, '#f2d94e']]) {
     s.cone(0.09, h, 5, c, { x, y: 0.1, z });
   }
+  return s.build();
+});
+
+/** What's in the pan, centred on its base (sits at the pan's y + 0.06). */
+export const panFood = memo('panFood', () => {
+  const s = new Shape();
+  s.ball(0.15, 0, '#e0a526', { y: 0.02, sy: 0.4 });
   return s.build();
 });
 
