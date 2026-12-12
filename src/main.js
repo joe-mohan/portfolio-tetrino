@@ -16,6 +16,8 @@ const announcer = document.getElementById('announcer');
 const toast = document.getElementById('toast');
 const wide = window.matchMedia('(min-width: 860px)');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const themeColor = document.querySelector('meta[name="theme-color"]');
+themeColor.dataset.paper = themeColor.content;
 
 // ---------- Render panels and lift buttons from data ----------
 function el(tag, attrs = {}, text) {
@@ -121,6 +123,7 @@ async function startWorld() {
       blocks: BLOCKS,
       reducedMotion,
       streetView: wide.matches, // desktop starts low and front-on in the lobby
+      storm: STORM,
     });
   } catch (err) {
     sketch?.hide();
@@ -141,6 +144,10 @@ async function startWorld() {
 // The look: a lighting / weather preset (world/lighting.js) and block colours (world/palettes.js)
 const LIGHT = 'mist';
 const BLOCKS = 'paper';
+// The roof in a storm: the drawing gives way to a physically lit scene at dusk, with rain, lightning
+// and wind swinging the crane's load (world/storm/). false keeps the roof a drawing like the rest.
+// ?paper in the URL turns it off too, for comparing.
+const STORM = !new URLSearchParams(location.search).has('paper');
 
 const logoUrl = (f) => `${import.meta.env.BASE_URL}logos/${f.logo.src}`;
 
@@ -272,6 +279,10 @@ async function goTo(target, { instant = false } = {}) {
   const url = i === START ? location.pathname + location.search : `#${floors[i].id}`;
   history.replaceState(null, '', url);
   document.title = i === START ? TITLE : `${floors[i].label} · ${TITLE}`;
+  // The storm on the roof: a hook for styling (style.css) and the browser's bar colour
+  const storm = STORM && i === 0;
+  document.documentElement.classList.toggle('is-storm', storm);
+  themeColor.content = storm ? '#12161c' : themeColor.dataset.paper;
 
   if (world) await world.goTo(i, { instant });
   liftArrow.textContent = '';

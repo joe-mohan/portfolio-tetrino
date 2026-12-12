@@ -269,7 +269,12 @@ function buildSky(ctx, top, accents) {
  */
 function buildRoof(ctx, roofY, rand) {
   const { pieces, root, groups, materials } = ctx;
-  const add = (cells, axis) => pieces.add(cells, 'roof', { axis, tone: tone(rand) });
+  // role: what a piece is, for the roof's storm (storm/materials.js paints the crane's steel yellow)
+  const add = (cells, axis, role) => {
+    const rec = pieces.add(cells, 'roof', { axis, tone: tone(rand) });
+    if (role) rec.role = role;
+    return rec;
+  };
 
   for (const cells of slabTiles(rand)) {
     add(cells.map(([u, v]) => [MIN + u, roofY, MIN + v]), 'y');
@@ -283,15 +288,15 @@ function buildRoof(ctx, roofY, rand) {
   const z = -5;
   const line = (n, f) => Array.from({ length: n }, (_, k) => f(k));
   // Mast: three upright I pieces
-  for (let k = 0; k < 3; k++) add(line(4, (j) => [-5, deck + k * 4 + j, z]), 'x');
+  for (let k = 0; k < 3; k++) add(line(4, (j) => [-5, deck + k * 4 + j, z]), 'x', 'crane');
   // Jib: three I pieces lying along x, with an O counterweight under its tail
   const jibY = deck + 12;
-  for (let k = 0; k < 3; k++) add(line(4, (j) => [-7 + k * 4 + j, jibY, z]), 'z');
+  for (let k = 0; k < 3; k++) add(line(4, (j) => [-7 + k * 4 + j, jibY, z]), 'z', 'crane');
   add([[-7, jibY - 2, z], [-6, jibY - 2, z], [-7, jibY - 1, z], [-6, jibY - 1, z]], 'z');
   // The piece on the hook (a T, point down), hanging from a cable off the jib's underside. The
   // cable hangs from its pivot so it can swing (crane.js).
   const hookY = deck + 5;
-  const hook = add([[2, hookY + 1, z], [3, hookY + 1, z], [4, hookY + 1, z], [3, hookY, z]], 'z');
+  const hook = add([[2, hookY + 1, z], [3, hookY + 1, z], [4, hookY + 1, z], [3, hookY, z]], 'z', 'load');
   const pivot = new THREE.Vector3(3.5, jibY, z + 0.5);
   const length = jibY - hookY - 2; // to the top of the piece
   const cable = new THREE.Mesh(new THREE.BoxGeometry(0.05, length, 0.05), materials.line);
@@ -301,9 +306,11 @@ function buildRoof(ctx, roofY, rand) {
   groups.add('roof', propItem(cable));
 
   // Materials waiting on the deck
-  add([[1, deck, 1], [2, deck, 1], [2, deck, 2], [3, deck, 2]], 'y');
-  add([[-3, deck, 3], [-2, deck, 3], [-1, deck, 3], [-1, deck, 2]], 'y');
-  for (const y of [deck, deck + 1]) add([[3, y, -2], [4, y, -2], [3, y, -1], [4, y, -1]], 'y');
+  add([[1, deck, 1], [2, deck, 1], [2, deck, 2], [3, deck, 2]], 'y', 'cargo');
+  add([[-3, deck, 3], [-2, deck, 3], [-1, deck, 3], [-1, deck, 2]], 'y', 'cargo');
+  for (const y of [deck, deck + 1]) add([[3, y, -2], [4, y, -2], [3, y, -1], [4, y, -1]], 'y', 'cargo');
 
-  return { top: jibY + 1, pivot, length, cable, hook };
+  // deck / jibY: heights; mast: the mast's centre at the deck; jibStart / jibEnd: the jib's ends (x)
+  const mast = new THREE.Vector3(-4.5, deck, z + 0.5);
+  return { top: jibY + 1, pivot, length, cable, hook, deck, jibY, mast, jibStart: -7, jibEnd: 5 };
 }

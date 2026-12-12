@@ -551,3 +551,9 @@ a:focus-visible, button:focus-visible {
 }
 @keyframes sketch-pulse { to { opacity: 0.45; } }
 .no-webgl .sketch { display: none; }
+
+/* The roof's storm (world/storm/): the drawing sheets lift off the dark sky */
+.panel, .lift { transition: box-shadow 1.2s ease; }
+.is-storm .panel, .is-storm .lift {
+  box-shadow: 0 0 0 4px var(--sheet), 0 0 0 5px var(--pencil), 0 24px 70px rgba(0, 0, 0, 0.55);
+}

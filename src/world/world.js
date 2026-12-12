@@ -28,6 +28,10 @@ const START_EL = 0.6; // about 34 degrees above the horizon
 const HERO_VIEW = true;
 const HERO_EL = 0.2; // about 11 degrees: low, looking up
 const HERO_CROP = 0.7; // share of the tower's height in frame (the base is cropped, the crane kept)
+// With the roof's storm: lower and wider, with sky above the crane for the weather
+const STORM_EL = 0.1;
+const STORM_CROP = 0.62;
+const STORM_HEADROOM = 0.14; // share of the tower's height left as sky above the crane
 // Orbit limits keep the camera in front of the two walls that open up (+x and +z).
 const AZ_LIMIT = 0.7; // +-40 degrees
 const EL_MIN = 0.06; // about 6 degrees: street level
@@ -75,8 +79,12 @@ const CAMERA_TIME = 1.4;
  * step n opens floor n (counting from the top). orbitBy(dx, dy) for dragging.
  */
 export class World {
-  constructor(canvas, floorDefs, { reducedMotion = false, streetView = false, light = 'mist', blocks = 'paper' } = {}) {
+  constructor(canvas, floorDefs, { reducedMotion = false, streetView = false, light = 'mist', blocks = 'paper', storm = false } = {}) {
     this.streetView = streetView;
+    // The roof in a storm (storm/): a physically lit scene the drawing gives way to on the roof.
+    // Loaded and built after the first stop shows (#loadStorm); null until then, or if it's off.
+    this.stormWanted = storm;
+    this.storm = null;
     this.reducedMotion = reducedMotion;
     const t0 = performance.now();
     const pixelRatio = Math.min(window.devicePixelRatio, 2);
@@ -92,6 +100,7 @@ export class World {
 
     this.materials = createMaterials(pixelRatio);
     const phone = Math.min(window.screen.width, window.screen.height) < 700;
+    this.small = phone;
     this.lighting = new Lighting(this.renderer, this.scene, this.materials.uniforms, { small: phone });
     this.weather = new Weather(this.scene, this.materials.uniforms, { small: phone });
     this.setWeather(light);
@@ -175,14 +184,28 @@ export class World {
       if (this.ripple?.tick(now)) this.needsRender = true;
       if (this.crane.tick(now, this.#craneLive())) this.needsRender = true;
       if (this.toys.tick(now)) this.needsRender = true;
+      // The storm's wind on the crane's load (only while the storm shows)
+      const storm = this.storm?.active ? this.storm : null;
+      const wind = storm?.windXZ;
+      if (wind) this.crane.wind.set(wind.x, wind.z);
+      else this.crane.wind.set(0, 0);
+      this.crane.swirl = storm ? storm.twist : 0;
+      if (storm) {
+        storm.update(this.camera, this.view.y);
+        if (!this.reducedMotion || gsap.isTweening(storm)) this.needsRender = true;
+      }
       this.pieces.flush();
       if (!this.needsRender) {
         last = 0;
         return;
       }
       this.needsRender = false;
-      this.lighting.render(this.view.y);
-      this.renderer.render(this.scene, this.camera);
+      // The drawing, unless the storm covers it all; then the storm over it
+      if (!storm || storm.mix < 1) {
+        this.lighting.render(this.view.y);
+        this.renderer.render(this.scene, this.camera);
+      }
+      if (storm) storm.render();
       this.frames = (this.frames ?? 0) + 1;
       if (last) this.#adaptResolution(now - last);
       last = now;
@@ -205,6 +228,25 @@ export class World {
     this.renderer.setPixelRatio(this.pixelRatio);
     this.materials.uniforms.uPx.value = this.pixelRatio;
     this.resize(this.size.w, this.size.h);
+  }
+
+  /**
+   * Loads and builds the roof's storm (storm/), once. Called when the roof is wanted, or soon
+   * after the first stop shows, so it's ready by the time anyone gets up there.
+   */
+  async #loadStorm() {
+    if (!this.stormWanted || this.stormLoading) return;
+    this.stormLoading = true;
+    try {
+      const { Storm } = await import('./storm/storm.js');
+      const storm = new Storm(this.renderer, { pieces: this.pieces, layout: this.layout, crane: this.crane, small: this.small, reducedMotion: this.reducedMotion });
+      storm.setSize(this.size.w, this.size.h, this.pixelRatio);
+      await storm.compile(this.camera);
+      this.storm = storm;
+      if (this.index === 0) storm.enter({ delay: 0.2 }); // already up there: roll it in now
+    } catch (err) {
+      console.warn('The roof storm could not load; the roof stays a drawing.', err);
+    }
   }
 
   /**
@@ -333,6 +375,7 @@ export class World {
     }
     this.size = { w, h };
     this.renderer.setSize(w, h, false);
+    this.storm?.setSize(w, h, this.pixelRatio);
     this.#applyCamera();
   }
 
@@ -361,6 +404,10 @@ export class World {
   #viewFor(step) {
     const { W, totalH, floors, FLOOR_H } = this.layout;
     if (step === 0) {
+      if (HERO_VIEW && this.stormWanted) {
+        const span = totalH * (STORM_CROP + STORM_HEADROOM);
+        return { y: totalH * (1 + STORM_HEADROOM) - span / 2, span, m: 1.02, w: W, el: STORM_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
+      }
       if (HERO_VIEW) return { y: totalH * (1 - HERO_CROP / 2), span: totalH * HERO_CROP, m: 1.02, w: W, el: HERO_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
       return { y: totalH / 2, span: totalH, m: 1.08, w: W * Math.SQRT2 * 1.15, el: START_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
     }
@@ -504,6 +551,14 @@ export class World {
     hooks.leaving = !now && prev > 0 && step !== prev ? `f${prev - 1}-rest` : null;
     hooks.reducedMotion = this.reducedMotion;
 
+    // The storm: start loading it soon after the first stop (at once if that's the roof)
+    if (first && this.stormWanted) {
+      const load = () => this.#loadStorm();
+      if (step === 0) load();
+      else if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 4000 });
+      else setTimeout(load, 2500);
+    }
+
     const changes = [];
     for (const [name, value] of Object.entries(this.#targetsFor(step))) {
       const g = this.groups.group(name);
@@ -523,6 +578,7 @@ export class World {
     // with every group at once. Groups without pieces (props
     // that only fade, the sky) run alongside.
     const hasPieces = (g) => g.items.some((it) => !it.early);
+    let roofAt = 0; // when the roof starts building (s), for the storm
     // Building starts from each group's lowest row (a floor's slab before its front walls);
     // clearing starts from the top (and of two groups with the same top, the one sitting higher).
     const removing = changes.filter((c) => c.value === 1).sort((a, b) => b.g.top - a.g.top || b.g.bottom - a.g.bottom);
@@ -535,6 +591,7 @@ export class World {
       list.forEach(({ g, value }) => {
         const k = seq.findIndex((c) => c.g === g);
         const i = k < 0 ? -1 : slot(k);
+        if (g === this.roofGroup) roofAt = i < 0 ? 0 : i * dur;
         promises.push(
           new Promise((resolve) => {
             gsap.to(g, {
@@ -548,6 +605,12 @@ export class World {
           }),
         );
       });
+    }
+
+    // The storm rolls in once the roof is half built, and clears as you leave
+    if (this.storm && step !== prev) {
+      if (step === 0) this.storm.enter({ instant: now, delay: roofAt + PIECE_TIME * 0.5 });
+      else if (prev === 0) this.storm.leave({ instant: now });
     }
 
     // Basement: dissolve the front of the site and show the soil section
@@ -720,6 +783,7 @@ export class World {
     for (const t of this.textures.values()) t.dispose();
     this.lighting.dispose();
     this.weather.dispose();
+    this.storm?.dispose();
     this.renderer.dispose();
   }
 }

@@ -6,6 +6,9 @@ import * as THREE from 'three';
 // The bob's horizontal offset d from under the pivot (cells), with gravity pulling it back
 // (small-angle, so d'' = -(G / L) d - damping) and the cable keeping it L from the pivot. Runs only
 // while it moves, so a still crane costs nothing.
+//
+// Wind (the roof's storm, storm/): air moving past the load drags it along, |w - v| (w - v), so it
+// leans downwind and gusts set it swinging; swirls in the wind twist it on its cable.
 
 const G = 30; // cells / s^2 (a swing of about 2.6 s on the 5-cell cable)
 const DAMP = 0.8; // 1/s: a gentle sway that dies away in about ten seconds
@@ -15,10 +18,18 @@ const HOLD_DAMP = 18;
 const MAX_SWING = 0.8; // of the cable's length
 const GRAB_RADIUS = 1.9; // cells round the piece's centre that count as grabbing it
 const REST = 0.02; // cells: below this it stops (too small to see), so it stops redrawing
+const DRAG = 0.025; // wind drag on the load, per (cell / s)^2: a lean of about a cell in a steady breeze
+const TWIST_K = 3; // 1/s^2: the cable's stiffness against twisting
+const TWIST_DAMP = 0.6;
+const TWIST_GAIN = 1.6; // how hard the wind's swirl turns it
+const MAX_TWIST = 0.7; // radians
 const DOWN = new THREE.Vector3(0, -1, 0);
+const UP = new THREE.Vector3(0, 1, 0);
 
 const _dir = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _qy = new THREE.Quaternion();
+const _rel = new THREE.Vector2();
 const _m = new THREE.Matrix4();
 const _t = new THREE.Matrix4();
 const _v = new THREE.Vector3();
@@ -37,6 +48,11 @@ export class Crane {
     this.held = false;
     this.last = 0;
     this.releasedAt = 0;
+    this.wind = new THREE.Vector2(); // air velocity over the roof (x, z), cells / s: set by the storm
+    this.swirl = 0; // the wind's swirl now, about -1..1: twists the load
+    this.yaw = 0; // the load's twist on its cable, radians
+    this.yawV = 0;
+    this.q = new THREE.Quaternion(); // the cable's swing and twist (the storm's rigging follows it)
   }
 
   /** True while a grab (or the moment just after it) owns the pointer: swipes mustn't change floors. */
@@ -50,6 +66,8 @@ export class Crane {
     const h = Math.sqrt(Math.max(0.01, length * length - this.d.lengthSq()));
     _q.setFromUnitVectors(DOWN, _dir.set(this.d.x, -h, this.d.y).normalize());
     cable.quaternion.copy(_q);
+    _q.multiply(_qy.setFromAxisAngle(UP, this.yaw)); // twisted about the cable
+    this.q.copy(_q);
     // The piece hangs rigidly off the cable: where it was built, turned about the pivot
     _m.makeTranslation(pivot.x, pivot.y, pivot.z);
     _m.multiply(_t.makeRotationFromQuaternion(_q));
@@ -99,6 +117,7 @@ export class Crane {
     this.held = false;
     this.d.set(0, 0);
     this.v.set(0, 0);
+    this.yaw = this.yawV = 0;
     this.#draw();
     this.c.hook.pose = null;
     this.pieces.write(this.c.hook);
@@ -109,7 +128,9 @@ export class Crane {
     const dt = Math.min(1 / 30, this.last ? (now - this.last) / 1000 : 0);
     this.last = now;
     if (!active) return false;
-    if (!this.held && this.d.lengthSq() < REST * REST && this.v.lengthSq() < REST * REST) return false;
+    const windy = this.wind.lengthSq() > 0.01;
+    const twisting = Math.abs(this.yaw) > 0.002 || Math.abs(this.yawV) > 0.002;
+    if (!this.held && !windy && !twisting && this.d.lengthSq() < REST * REST && this.v.lengthSq() < REST * REST) return false;
     const { length } = this.c;
     for (let i = 0; i < 2; i++) {
       const h = dt / 2; // two half steps keep it steady at low frame rates
@@ -118,17 +139,23 @@ export class Crane {
         this.v.y += (HOLD_STIFF * (this.target.y - this.d.y) - HOLD_DAMP * this.v.y) * h;
       } else {
         const w = G / length;
-        this.v.x += (-w * this.d.x - this.damp * this.v.x) * h;
-        this.v.y += (-w * this.d.y - this.damp * this.v.y) * h;
+        _rel.copy(this.wind).sub(this.v);
+        const drag = DRAG * _rel.length();
+        this.v.x += (-w * this.d.x - this.damp * this.v.x + drag * _rel.x) * h;
+        this.v.y += (-w * this.d.y - this.damp * this.v.y + drag * _rel.y) * h;
       }
       this.d.addScaledVector(this.v, h);
+      const torque = windy ? TWIST_GAIN * this.swirl : 0;
+      this.yawV += (-TWIST_K * this.yaw - TWIST_DAMP * this.yawV + torque) * h;
+      this.yaw = Math.max(-MAX_TWIST, Math.min(MAX_TWIST, this.yaw + this.yawV * h));
     }
     const max = MAX_SWING * length;
     if (this.d.length() > max) this.d.setLength(max);
-    if (!this.held && this.d.lengthSq() < REST * REST && this.v.lengthSq() < REST * REST) {
+    if (!this.held && !windy && this.d.lengthSq() < REST * REST && this.v.lengthSq() < REST * REST) {
       this.d.set(0, 0);
       this.v.set(0, 0);
     }
+    if (!windy && Math.abs(this.yaw) < 0.002 && Math.abs(this.yawV) < 0.002) this.yaw = this.yawV = 0;
     this.#draw();
     return true;
   }

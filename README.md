@@ -23,7 +23,8 @@ Deep links use each floor's `id` from `floors.js`, e.g. `/#forza`, `/#riot`, `/#
   bulging piece pulls it out of the wall for good; a window's glass pops out once half its frame has
   gone (a reload puts them all back) (`world/ripple.js`);
   pieces and props settle with a little spring as they land (`world/settle.js`)
-- Roof: drag the piece hanging from the crane to swing it (`world/crane.js`)
+- Roof: drag the piece hanging from the crane to swing it (`world/crane.js`); in the storm the wind
+  swings and twists it too, and fights you for it
 - Click toys (`world/toys.js`): the kitchen's pan tosses what's in it, the Riot floor's coins topple
   and restack, and the squirrel bounds off to hide behind the other plant (click again: it comes back)
 - Touch: pinch to zoom in on a floor; while zoomed in, one finger pans and swipes don't change
@@ -60,6 +61,15 @@ src/
     weather.js       rain and snow particles (GPU-animated, one draw call each)
     surroundings.js  streets, street trees, lamps, parked cars, rooftop plant
     exhibit.js       how floors are dressed: white-model scenes plus the site and logo
+    storm/           the roof in a storm (loaded on its own, after the first stop shows):
+      storm.js       the scene, lights, crane rigging and the enter / leave fade; LOOK at the top
+      materials.js   physically lit concrete, steel, panels and glass for the same instanced pieces
+      sky.js         storm clouds at dusk, rain shafts, lightning in the cloud
+      rain.js        GPU rain streaks, slanted by the wind, lit by the floodlight and lightning
+      lightning.js   forked bolts, flashes, sheet lightning, thunder (camera shake)
+      wind.js        the wind and its gusts: drives the rain, clouds, beam haze and the crane's load
+      weathers.js    the weathers (storm, clearing, golden, night, mist) and the slow loop through them
+      post.js        HDR, bloom, film grade, and the fade over the paper
 public/sites/        site screenshots per floor (desktop hero, scrolled section, mobile)
 ```
 
@@ -92,6 +102,36 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
   clouds and birds
   circling the crane. They live in the `sky` group and move via `idle` functions (still with
   reduced motion). Switch: `SKY` in `building.js`.
+- **Roof: a storm** (`world/storm/`, switch: `STORM` in main.js, or `?paper` in the URL). Arriving on
+  the roof, the drawing fades into a storm (`REVEAL_TIME` in storm.js) as lightning strikes the crane. Behind it is a physically lit scene at dusk: the same
+  tetromino pieces as wet precast concrete (seams, dirt streaks, puddles with rain rings, water
+  trickling down the walls), the brand colours as painted panels, a safety-yellow crane with aviation
+  lights, lit windows in the tower and the city, a floodlight on the mast whose beam the rain shows up
+  in, wind-driven rain, storm clouds lit by a low sun breaking through, and lightning.
+  - The storm draws the drawing's own pieces: each instanced mesh gets a twin with a PBR material that
+    shares its geometry and instance matrices, so the build, the crane and pulled-out wall pieces all
+    carry over. Roles for the crane's pieces (`crane`, `load`, `cargo`) are tagged in `buildRoof()`.
+  - **Wind** (`storm/wind.js`): a breeze left to right with random gusts. It slants the rain, drifts the
+    clouds and the beam's haze, and pushes the crane's load: drag `|w - v| (w - v)` on the pendulum,
+    so it leans downwind and gusts set it swinging, plus a twist on the cable from the wind's swirl
+    (`DRAG`, `TWIST_*` in crane.js). You can still grab and fling it.
+  - **Lightning**: a strike every 5-12 s, a quarter of them on the crane; each is two pulses at most
+    (photosensitivity), and thunder shakes the camera a little.
+  - **The weather turns** while you stay on the roof (`storm/weathers.js`): storm, clearing, golden
+    hour, night (stars, moonlight, the city lit up), dawn mist, and round again. Each holds 30 s and
+    blends into the next over 15 s (`HOLD`, `BLEND`); the loop pauses while you're off the roof and
+    carries on when you come back. Each weather is a set of values (light, sky, clouds, fog, rain, wetness,
+    wind, lit windows, lamps, lightning); add one to `WEATHERS` and `LOOP`. Reflections are re-taken
+    every few seconds while the sky changes. With `?debug`: `world.storm.weather('night')` jumps to
+    one, `world.storm.cycle.speed = 20` runs the loop fast.
+  - Rain and clouds drift by the wind added up a frame at a time, and the rain leans into gusts
+    gradually (`rainLag`), so nothing jumps when the wind changes.
+  - With reduced motion it appears at once and holds still: no falling rain, wind, lightning or
+    changing weather.
+  - The roof shot is lower and wider with the storm on (`STORM_EL`, `STORM_CROP`, `STORM_HEADROOM` in
+    world.js), to leave room for the sky. Colours, lights, fog and exposure: `WEATHERS` in weathers.js.
+  - Cost: nothing until the roof. It loads (13 kB gzipped) once the first stop shows, and is drawn only
+    while it's on screen; phones get fewer drops, no MSAA and no floodlight shadows.
 - **Labels: drawing-sheet style.** Floor panels and the lift are solid paper with square corners,
   an ink border and a thin outer frame; panels have a header strip with the floor name and its
   level as the sheet number, washed in the floor's colour. The lobby intro is a blueprint cover sheet (deep blue, faint grid,
