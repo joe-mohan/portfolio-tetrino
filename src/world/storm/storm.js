@@ -28,10 +28,17 @@ const FIXED = {
   rainFall: 32, // cells / s
   cloudDrift: 0.0006, // how fast the wind moves the clouds (sky units per cell of wind)
   rainLag: 1.5, // s: how slowly the rain's lean follows the wind
-  envEvery: 3, // s: how often reflections are re-taken while the sky is changing
+  envEvery: 3, // s: how often reflections are re-taken while the sky is changing (phones: PHONE.envEvery)
 };
 
 // What the crane's pieces are (building.js tags them), as aCine.w in materials.js
+// Phones: the storm drawn lighter (with no shadows, the floors' insides left out and less rain, above)
+export const PHONE = {
+  pixelRatio: 1.25, // the HDR scene's resolution, scaled up by the final pass
+  bloom: 0.5, // bloom's resolution, of that
+  envEvery: 10, // s between re-taking reflections while the sky changes
+  fps: 30, // once the storm covers the screen
+};
 const ROLES = { crane: 1, load: 2, cargo: 3 };
 const LOAD_PAINT = '#e4572e';
 const REVEAL_TIME = 1.8; // s: the drawing fading into the storm
@@ -66,6 +73,7 @@ export class Storm {
     this.renderer = renderer;
     this.crane = crane;
     this.small = small;
+    this.fps = small ? PHONE.fps : 60;
     this.reducedMotion = reducedMotion;
     this.mix = 0; // 0: the drawing, 1: the storm
     this.clock = new THREE.Clock();
@@ -162,8 +170,8 @@ export class Storm {
     this.craneParts = scene.children.slice(before).filter((o) => !lights.has(o));
 
     // Rain: a wide layer round the tower and a near one, big drops close to the lens
-    this.rainFar = createRain(U, { count: small ? 4000 : 11000, box: [100, 80, 100], shutter: 0.04, width: 0.02, alpha: 0.32 });
-    this.rainNear = createRain(U, { count: small ? 500 : 1400, box: [26, 22, 26], shutter: 0.03, width: 0.05, alpha: 0.18 });
+    this.rainFar = createRain(U, { count: small ? 2200 : 11000, box: [100, 80, 100], shutter: 0.04, width: 0.02, alpha: 0.32 });
+    this.rainNear = createRain(U, { count: small ? 300 : 1400, box: [26, 22, 26], shutter: 0.03, width: 0.05, alpha: 0.18 });
     scene.add(this.rainFar, this.rainNear);
 
     this.lightning = new Lightning(scene, {
@@ -171,7 +179,7 @@ export class Storm {
       enabled: !reducedMotion,
     });
 
-    this.post = new Post(renderer, { small });
+    this.post = new Post(renderer, { small, bloomScale: small ? PHONE.bloom : 1 });
 
     // Reflections: an environment map of the sky, re-taken now and then as the weather turns
     this.envScene = new THREE.Scene();
@@ -249,11 +257,13 @@ export class Storm {
     root.traverse((src) => {
       if (!src.isMesh || src.userData.notInStorm) return;
       const mat = src.material;
+      src.updateWorldMatrix(true, false);
+      const p = new THREE.Vector3().setFromMatrixPosition(src.matrixWorld);
+      const indoor = Math.abs(p.x) < half && Math.abs(p.z) < half && p.y < layout.crane.deck;
+      // Phones leave out the floors' insides: hundreds of draws, barely seen through the glass
+      if (indoor && this.small) return;
       let m;
       if (painted.has(mat) && src.geometry.attributes.color) {
-        src.updateWorldMatrix(true, false);
-        const p = new THREE.Vector3().setFromMatrixPosition(src.matrixWorld);
-        const indoor = Math.abs(p.x) < half && Math.abs(p.z) < half && p.y < layout.crane.deck;
         if (src.isInstancedMesh) {
           m = new THREE.InstancedMesh(src.geometry, outdoorMat, src.count);
           m.instanceMatrix = src.instanceMatrix;
@@ -307,7 +317,7 @@ export class Storm {
     // The sun (the moon at night), with shadows on the roof. #apply() places it for the weather.
     const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 1));
     sun.target.position.copy(roof).add(new THREE.Vector3(0, 5, 0));
-    sun.castShadow = true;
+    sun.castShadow = !small; // phones: no shadow pass
     sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 40, far: 140 });
     sun.shadow.bias = -0.0004;
@@ -456,7 +466,7 @@ export class Storm {
     if (dt > 0) {
       const changing = this.cycle.advance(dt);
       this.#apply();
-      if (changing && t - this.envAt > FIXED.envEvery) this.#refreshEnv();
+      if (changing && t - this.envAt > (this.small ? PHONE.envEvery : FIXED.envEvery)) this.#refreshEnv();
     }
     if (!this.reducedMotion) this.wind.update(t);
     this.lightning.update(t, this.cam);
@@ -538,7 +548,8 @@ export class Storm {
 
   /** Size in CSS pixels, and the pixel ratio. */
   setSize(w, h, pixelRatio) {
-    this.post.setSize(Math.round(w * pixelRatio), Math.round(h * pixelRatio));
+    const pr = this.small ? Math.min(pixelRatio, PHONE.pixelRatio) : pixelRatio;
+    this.post.setSize(Math.round(w * pr), Math.round(h * pr));
   }
 
   dispose() {

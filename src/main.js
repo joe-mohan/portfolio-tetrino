@@ -100,7 +100,7 @@ downBtn.addEventListener('click', () => goTo(current + 1));
 
 // Phones: "More" stays open (or closed) as you move between floors, until it's toggled again.
 // Floors without a More button (the lobby, the roof) just skip it and keep the choice.
-let moreOpen = false;
+let moreOpen = !wide.matches; // open to start with on phones
 
 function setOpen(section, open) {
   section.classList.toggle('is-open', open);

@@ -42,7 +42,9 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // Portrait screens (phones): fit the floor's walls exactly, just inside the screen's sides, rather
 // than the rough fit used on wider screens (which leaves a floor small, with paper above and below).
 const PORTRAIT_MARGIN = 8; // CSS px between the walls and each side of the screen
-const PHONE_CLOSE = 0.4; // phones: floors framed closer than fitting the whole box, so the room fills the width
+const PHONE_CLOSE = 0.32; // phones: floors framed closer than fitting the whole box, so the room fills the width
+const PHONE_ROOF_EL = 0.12; // phones' roof shot: a little above the deck, to see onto it
+const PHONE_EYE = 1.9; // phones: aim this high above the floor (at the props, not the middle of the room)
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _p = new THREE.Vector3();
@@ -127,6 +129,19 @@ export class World {
     };
     this.layout = buildTower(this.ctx, floorDefs);
     buildScenes(this.ctx, this.layout.floors);
+    // Phones aim at each floor's props rather than the middle of its box (see #phoneTarget)
+    this.floorCentres = this.layout.floors.map(({ baseY }) => {
+      const c = new THREE.Vector2();
+      let n = 0;
+      for (const p of this.props) {
+        if (p.position.y < baseY - 0.01 || p.position.y >= baseY + this.layout.FLOOR_H) continue;
+        c.x += p.position.x;
+        c.y += p.position.z;
+        n++;
+      }
+      const lim = this.layout.W * 0.3;
+      return n ? c.divideScalar(n).clampScalar(-lim, lim) : c;
+    });
     mark('tower');
     this.scene.add(this.pieces.build(this.materials));
     this.groups.prepare();
@@ -198,6 +213,9 @@ export class World {
         last = 0;
         return;
       }
+      // Phones: once the storm covers the screen, draw it at its own (lower) frame rate
+      if (storm?.small && storm.mix >= 1 && now - (this.stormDrawn ?? 0) < 1000 / storm.fps - 4) return;
+      if (storm) this.stormDrawn = now;
       this.needsRender = false;
       // The drawing, unless the storm covers it all; then the storm over it
       if (!storm || storm.mix < 1) {
@@ -206,7 +224,8 @@ export class World {
       }
       if (storm) storm.render();
       this.frames = (this.frames ?? 0) + 1;
-      if (last) this.#adaptResolution(now - last);
+      const capped = storm?.small && storm.mix >= 1; // drawn at 30 on purpose: not a slow frame
+      if (last && !capped) this.#adaptResolution(now - last);
       last = now;
     });
   }
@@ -411,6 +430,13 @@ export class World {
   #viewFor(step) {
     const { W, totalH, floors, FLOOR_H } = this.layout;
     if (step === 0) {
+      // Phones end close on the crane and the roof top: the whole tower would be tiny
+      if (this.focus.h > this.focus.w * 1.3) {
+        const c = this.layout.crane;
+        const lo = c.deck - 2.5;
+        const hi = c.top + 1;
+        return { y: (lo + hi) / 2, span: hi - lo, m: 1, w: 17, el: PHONE_ROOF_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
+      }
       if (HERO_VIEW && this.stormWanted) {
         const span = totalH * (STORM_CROP + STORM_HEADROOM);
         return { y: totalH * (1 + STORM_HEADROOM) - span / 2, span, m: 1.02, w: W, el: STORM_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
@@ -472,6 +498,7 @@ export class World {
     const target = new THREE.Vector3(0, this.view.y + (this.view.dy ?? 0), 0);
     let dist;
     if (this.index > 0 && f.h > f.w * 1.3) {
+      this.#phoneTarget(target);
       // Phones (not desktop's taller-than-wide gap); floors only, the roof shows the whole tower.
       // Framed from the shot's own angle, not the viewer's drag, so turning doesn't change the zoom.
       // Shots that pull back (zoom over 1) stay fitted; close-ups still go closer.
@@ -487,6 +514,22 @@ export class World {
     cam.lookAt(target);
     if (this.view.roll) cam.rotateZ(this.view.roll); // Dutch tilt
     this.needsRender = true;
+  }
+
+  /**
+   * Phones: aim at the floor's props, low in the room, so close in they're what fills the screen
+   * (and what a drag turns about). Blended between floors by the camera's height, so moving
+   * between them stays smooth.
+   */
+  #phoneTarget(target) {
+    const { floors, FLOOR_H } = this.layout;
+    const base = target.y - FLOOR_H / 2; // the floor level the camera is at
+    let i = floors.findIndex((fl) => fl.baseY <= base + 1e-3);
+    if (i < 0) i = floors.length - 1;
+    const above = floors[i - 1];
+    const k = above ? THREE.MathUtils.clamp((base - floors[i].baseY) / (above.baseY - floors[i].baseY), 0, 1) : 0;
+    const c = above ? this.floorCentres[i].clone().lerp(this.floorCentres[i - 1], k) : this.floorCentres[i];
+    target.set(c.x, base + PHONE_EYE, c.y);
   }
 
   /**

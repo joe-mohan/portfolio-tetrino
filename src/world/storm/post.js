@@ -45,8 +45,9 @@ void main() {
 `;
 
 export class Post {
-  constructor(renderer, { small = false } = {}) {
+  constructor(renderer, { small = false, bloomScale = 1 } = {}) {
     this.renderer = renderer;
+    this.bloomScale = bloomScale;
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 0 : 4 });
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.35, 0.85);
     // Bloom reads the scene through its bright-pass filter: clean any bad pixel there, before the
@@ -81,7 +82,7 @@ export class Post {
   /** Size in drawing-buffer pixels. */
   setSize(w, h) {
     this.rt.setSize(w, h);
-    this.bloom.setSize(w, h);
+    this.bloom.setSize(Math.max(2, Math.round(w * this.bloomScale)), Math.max(2, Math.round(h * this.bloomScale)));
     this.grade.uniforms.uRes.value.set(w, h);
   }
 

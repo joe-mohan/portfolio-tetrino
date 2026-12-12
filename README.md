@@ -124,6 +124,9 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
     ranges of mountains lost in the haze. Windows everywhere sit in the middle of 2 x 2 cells, clear
     of the seams, and light up a tetromino at a time. One instanced mesh for the city, two for the
     mountains; the storm's camera sees further than the drawing's (`far`).
+  - **Phones** draw the storm lighter (`PHONE` in storm.js): at 1.25x resolution with bloom at
+    half that, no shadows, the floors' insides left out (they're barely seen through the glass),
+    less rain, reflections re-taken every 10 s, and 30 frames a second once it covers the screen.
   - **Wind** (`storm/wind.js`): a breeze left to right with random gusts. It slants the rain, drifts the
     clouds and the beam's haze, and pushes the crane's load: drag `|w - v| (w - v)` on the pendulum,
     so it leans downwind and gusts set it swinging, plus a twist on the cable from the wind's swirl
@@ -154,9 +157,11 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
   white title block) so the first view stands out (`.panel--title` in style.css).
 - **Phones: compact panels.** Only the header strip, title and links show; body text and tags open
   with a "More" button. The lobby shows just the name and a "Swipe up" cue. The panel area sizes to
-  its content. On the floors the camera comes in close, so the room fills the width (`PHONE_CLOSE`
-  in world.js). The shot is sized against the closed panel; opening "More" slides it up into the
-  space left above the open panel, at the same size, and "Less" slides it back down.
+  its content, and "More" starts open. On the floors the camera comes in close and aims at the
+  floor's props, low in the room (so they fill the screen and a drag turns about them:
+  `PHONE_CLOSE`, `PHONE_EYE`, `#phoneTarget()` in world.js); the roof ends close on the crane and
+  the deck (`PHONE_ROOF_EL`). The shot is sized against the closed panel and centred in the space
+  left above the panel as it is, sliding up or down when "More" / "Less" is pressed.
 - **Contact.** LinkedIn, GitHub and email live in `contact` in floors.js. They show as buttons on
   the lobby and roof panels, and as clickable pixel-art signposts by the lobby entrance.
 - **Lift: a section key.** The floor navigation is drawn on the paper like the key on an
