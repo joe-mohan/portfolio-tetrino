@@ -40,6 +40,8 @@ const ORBIT_SPEED = 0.006; // radians per CSS px dragged
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // Portrait screens (phones): fit the floor's walls exactly, just inside the screen's sides, rather
 // than the rough fit used on wider screens (which leaves a floor small, with paper above and below).
+const _swayP = new THREE.Vector3();
+const _swayQ = new THREE.Quaternion();
 const PORTRAIT_MARGIN = 8; // CSS px between the walls and each side of the screen
 const PHONE_CLOSE = 0.32; // phones: floors framed closer than fitting the whole box, so the room fills the width
 const PHONE_ROOF_EL = 0.12; // phones' roof shot: a little above the deck, to see onto it
@@ -211,12 +213,23 @@ export class World {
       if (storm?.small && storm.mix >= 1 && now - (this.stormDrawn ?? 0) < 1000 / storm.fps - 4) return;
       if (storm) this.stormDrawn = now;
       this.needsRender = false;
+      // The roof's hand-held sway, on the one camera both are drawn from (put back after)
+      if (storm) {
+        _swayP.copy(this.camera.position);
+        _swayQ.copy(this.camera.quaternion);
+        storm.sway(this.camera);
+      }
       // The drawing, unless the storm covers it all; then the storm over it
       if (!storm || storm.mix < 1) {
         this.lighting.render(this.view.y);
         this.renderer.render(this.scene, this.camera);
       }
-      if (storm) storm.render();
+      if (storm) {
+        storm.render(this.camera);
+        this.camera.position.copy(_swayP);
+        this.camera.quaternion.copy(_swayQ);
+        this.camera.updateMatrixWorld();
+      }
       this.frames = (this.frames ?? 0) + 1;
       const capped = storm?.small && storm.mix >= 1; // drawn at 30 on purpose: not a slow frame
       if (last && !capped) this.#adaptResolution(now - last);

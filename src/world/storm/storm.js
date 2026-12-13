@@ -41,8 +41,8 @@ export const PHONE = {
 };
 const ROLES = { crane: 1, load: 2, cargo: 3 };
 const LOAD_PAINT = '#e4572e';
-const REVEAL_TIME = 1.8; // s: the drawing fading into the storm
-const LEAVE_TIME = 1.1;
+const REVEAL_TIME = 1; // s: the drawing fading into the storm
+const LEAVE_TIME = 0.6;
 
 const v3 = (a) => new THREE.Vector3(...a);
 const col = (a) => new THREE.Color(...a);
@@ -425,7 +425,7 @@ export class Storm {
     }
     gsap.to(this, { mix: 1, duration: REVEAL_TIME, delay, ease: 'power2.inOut' });
     // A strike on the crane as it comes in, if it's storming
-    if (this.lightning.enabled) this.firstStrike = gsap.delayedCall(delay + 0.35, () => (this.strikeNext = true));
+    if (this.lightning.enabled) this.firstStrike = gsap.delayedCall(delay + REVEAL_TIME + 0.2, () => (this.strikeNext = true));
   }
 
   /** Leaving the roof: back to the drawing. */
@@ -527,21 +527,27 @@ export class Storm {
   }
 
   /** Draws the storm over whatever is on screen (the drawing), through the transition. */
-  render() {
-    const shake = this.reducedMotion ? 0 : this.lightning.shake;
+  /**
+   * Moves `camera` (the drawing's, just for this frame: world.js puts it back) as if hand-held on
+   * the roof next door, plus thunder's shake. Both the drawing and the storm are drawn from it, so
+   * their pieces' lines stay together through the fade. Comes and goes with the storm (mix).
+   */
+  sway(camera) {
+    if (this.reducedMotion) return;
+    const t = this.uniforms.uTime.value;
+    const shake = this.lightning.shake * this.mix;
     if (shake > 0.002) {
-      const t = this.clock.getElapsedTime();
-      this.cam.position.x += Math.sin(t * 53) * shake;
-      this.cam.position.y += Math.sin(t * 61 + 1) * shake * 0.6;
-      this.cam.updateMatrixWorld();
+      camera.position.x += Math.sin(t * 53) * shake;
+      camera.position.y += Math.sin(t * 61 + 1) * shake * 0.6;
     }
-    // A camera that breathes a little, as if hand-held on the roof next door
-    if (!this.reducedMotion) {
-      const t = this.uniforms.uTime.value;
-      this.cam.rotateY(Math.sin(t * 0.37) * 0.003 + Math.sin(t * 0.91) * 0.0012);
-      this.cam.rotateX(Math.sin(t * 0.29 + 1) * 0.002);
-      this.cam.updateMatrixWorld();
-    }
+    camera.rotateY((Math.sin(t * 0.37) * 0.003 + Math.sin(t * 0.91) * 0.0012) * this.mix);
+    camera.rotateX(Math.sin(t * 0.29 + 1) * 0.002 * this.mix);
+    camera.updateMatrixWorld();
+  }
+
+  /** Draws the storm from `camera` (swayed), fading in over what's on screen. */
+  render(camera) {
+    this.#copyCamera(camera);
     this.sky.position.copy(this.cam.position);
     this.post.render(this.scene, this.cam, { mix: this.mix, time: this.uniforms.uTime.value, exposure: this.look.exposure });
   }

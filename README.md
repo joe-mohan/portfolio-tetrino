@@ -101,7 +101,7 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
   opening shot, have a corner room cut open: a small office and a living room, furnished with the
   same props (`buildContext()` in building.js).
 - **Roof: a storm** (`world/storm/`, switch: `STORM` in main.js, or `?paper` in the URL). Arriving on
-  the roof, the drawing fades into a storm (`REVEAL_TIME` in storm.js) as lightning strikes the crane. Behind it is a physically lit scene at dusk: the same
+  the roof, the drawing fades into a storm (`REVEAL_TIME` in storm.js; both are drawn from one camera with a slight hand-held sway that comes in with the fade, so the pieces' lines stay together), then lightning strikes the crane. Behind it is a physically lit scene at dusk: the same
   tetromino pieces as wet precast concrete (seams, dirt streaks, puddles with rain rings, water
   trickling down the walls), the brand colours as painted panels, a safety-yellow crane with aviation
   lights, lit windows in the tower and the city, a floodlight on the mast whose beam the rain shows up

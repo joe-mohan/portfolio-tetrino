@@ -28,7 +28,7 @@ void main() {
   vec2 cc = uv - 0.5;
   float aspect = uRes.x / uRes.y;
   // Lens fringing, stronger towards the corners
-  vec2 ca = cc * dot(cc, cc) * 0.008;
+  vec2 ca = cc * dot(cc, cc) * 0.008 * uMix * uMix * uMix; // none while fading: edges line up with the drawing
   vec3 col = vec3(texture2D(tHDR, uv - ca).r, texture2D(tHDR, uv).g, texture2D(tHDR, uv + ca).b);
   col = sFinite(col);
   col = max(col, 0.0) * uExposure;
