@@ -121,6 +121,10 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
     ranges of mountains lost in the haze. Windows everywhere sit in the middle of 2 x 2 cells, clear
     of the seams, and light up a tetromino at a time. One instanced mesh for the city, two for the
     mountains; the storm's camera sees further than the drawing's (`far`).
+  - **Accents**: the floors' colours (`uAccents`, `ACCENT` in glsl.js, muted) turn up around the
+    tower too: about half the neighbour buildings have a few pieces painted in one of them; in the
+    city about a quarter of the concrete buildings have a coloured shopfront fascia over a shop window
+    that lights up after dark, and a few are painted all over. Storm only; the drawing is unchanged.
   - **Phones** draw the storm lighter (`PHONE` in storm.js): at 1.25x resolution with bloom at
     half that, no shadows, the floors' insides left out (they're barely seen through the glass),
     less rain, reflections re-taken every 10 s, and 30 frames a second once it covers the screen.

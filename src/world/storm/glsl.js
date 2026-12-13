@@ -91,3 +91,18 @@ export const FINITE = /* glsl */ `
 float sFinite(float x) { return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u ? 0.0 : x; }
 vec3 sFinite(vec3 c) { return vec3(sFinite(c.r), sFinite(c.g), sFinite(c.b)); }
 `;
+
+/** How many floor colours the accents pick from (uAccents, set by storm.js). */
+export const ACCENTS = 8;
+
+/**
+ * Accent paint: floor colour i, muted a little (a touch greyer and darker), so the city carries
+ * the tower's colours without competing with it.
+ */
+export const ACCENT = /* glsl */ `
+uniform vec3 uAccents[${ACCENTS}];
+vec3 accentPaint(float i) {
+  vec3 c = uAccents[int(mod(floor(i), ${ACCENTS}.0))];
+  return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.78) * 0.72;
+}
+`;

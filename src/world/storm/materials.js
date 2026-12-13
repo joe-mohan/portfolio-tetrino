@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NOISE, HAZE, FOG } from './glsl.js';
+import { NOISE, HAZE, FOG, ACCENT } from './glsl.js';
 
 // Physically lit materials for the storm, as three's MeshStandardMaterial with extra shader code.
 // They draw the same instanced pieces as the pencil drawing (pieces.js), reading its per-piece
@@ -51,6 +51,7 @@ uniform float uWet;
 uniform float uRain;
 uniform float uWindows;
 uniform float uGlassOn;
+${ACCENT}
 varying vec2 vQuv;
 varying vec4 vEdge;
 varying vec3 vFx;
@@ -124,6 +125,13 @@ if (vKind > 0.5) {
   float k = sHash12(vec2(vKind, 3.1));
   sAlb = mix(vec3(0.11, 0.115, 0.12), vec3(0.26, 0.2, 0.16), k) * (0.8 + 0.4 * sGrain);
   sRough = 0.85;
+  // Some buildings carry one of the floors' colours on a few of their pieces, as painted panels
+  float sB = sHash12(vec2(vKind, 8.3));
+  float sP = sHash13(floor(vInst * 2.0 + 0.5) + 11.7);
+  if (sB < 0.55 && sP < 0.13) {
+    sAlb = accentPaint(sB * 97.0) * (0.88 + 0.24 * sGrain);
+    sRough = 0.5;
+  }
 } else if (sRole == 1) {
   // Crane: safety-yellow paint, grimy where the rain runs off
   sAlb = vec3(0.78, 0.42, 0.015) * (0.85 + 0.3 * sGrain);

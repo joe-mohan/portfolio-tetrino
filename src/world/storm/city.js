@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NOISE, HAZE, FOG } from './glsl.js';
+import { NOISE, HAZE, FOG, ACCENT } from './glsl.js';
 import { RING, BLOCK, KERB } from '../surroundings.js';
 
 // The world round the tower, for the roof: a street grid running out to the horizon (with traffic
@@ -222,7 +222,7 @@ export function cityMaterial(U) {
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nuniform float uTime;\nuniform float uWindows;\nuniform float uLamps;\nuniform float uWet;\nvarying vec2 vCity;\nvarying vec3 vCW;\nvarying vec3 vCN;\n${NOISE}\n${HAZE}\n${FOG}\n${FACADE}`,
+        `#include <common>\nuniform float uTime;\nuniform float uWindows;\nuniform float uLamps;\nuniform float uWet;\nvarying vec2 vCity;\nvarying vec3 vCW;\nvarying vec3 vCN;\n${NOISE}\n${HAZE}\n${FOG}\n${ACCENT}\n${FACADE}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -243,6 +243,8 @@ export function cityMaterial(U) {
         } else {
           bool glassy = seed < 0.3;
           vec3 conc = mix(vec3(0.3, 0.29, 0.27), vec3(0.22, 0.17, 0.14), fract(seed * 7.3));
+          // Now and then a building painted in one of the floors' colours (muted further)
+          if (!glassy && fract(seed * 71.0) < 0.07) conc = mix(conc, accentPaint(seed * 131.0), 0.75);
           cAlb = glassy ? vec3(0.05, 0.065, 0.08) : conc * (0.8 + 0.3 * grain);
           cRough = glassy ? 0.2 : 0.85;
           cMetal = glassy ? 0.5 : 0.0;
@@ -271,6 +273,17 @@ export function cityMaterial(U) {
             cAlb = mix(cAlb, vec3(0.012, 0.014, 0.018), near * 0.9);
             cRough = mix(cRough, 0.1, near);
             cEmit = lamp * (on * win * (1.0 - far) + far * area * uWindows * 0.25) * 1.6;
+            // Shopfronts at street level on some: a fascia in one of the floors' colours over a
+            // shop window, lit after dark
+            if (!glassy && fract(seed * 53.0) < 0.28 && vCW.y < 2.6) {
+              vec3 paint = accentPaint(seed * 211.0);
+              float fascia = step(2.0, vCW.y);
+              float shopWin = step(0.25, vCW.y) * (1.0 - fascia);
+              cAlb = mix(conc * (0.8 + 0.3 * grain), paint, fascia);
+              cAlb = mix(cAlb, vec3(0.02), shopWin);
+              cRough = mix(0.6, 0.1, shopWin);
+              cEmit = vec3(1.0, 0.72, 0.42) * shopWin * (0.12 + 1.1 * uLamps) + paint * fascia * 0.6 * uLamps;
+            }
           } else {
             cAlb *= 0.6; // roofs
           }

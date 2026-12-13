@@ -8,6 +8,7 @@ import { Lightning } from './lightning.js';
 import { Post } from './post.js';
 import { Cycle } from './weathers.js';
 import { buildCity } from './city.js';
+import { ACCENTS } from './glsl.js';
 
 // The roof in a storm. Arriving on the roof, the pencil drawing fades into a physically lit
 // scene at dusk: wet precast concrete, a safety-yellow crane, lit windows, a floodlight cutting
@@ -87,6 +88,9 @@ export class Storm {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+    // The floors' brand colours, for accents round the neighbourhood and the city (ACCENTS of them)
+    const floorAccents = layout.floors.map((f) => f.accent).filter(Boolean);
+    const accentCols = Array.from({ length: ACCENTS }, (_, i) => new THREE.Color(floorAccents[i % floorAccents.length] ?? '#888888'));
     const U = (this.uniforms = {
       uTime: { value: 0 },
       uWind: { value: this.wind.vec },
@@ -102,6 +106,7 @@ export class Storm {
       uStars: { value: 0 },
       uWindows: { value: 0 },
       uIndoor: { value: new THREE.Vector3() },
+      uAccents: { value: accentCols },
       uGlassOn: { value: 0 },
       uFlash: { value: 0 },
       uFlashDir: { value: new THREE.Vector3(0, 1, 0) },
