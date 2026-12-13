@@ -19,10 +19,7 @@ Deep links use each floor's `id` from `floors.js`, e.g. `/#forza`, `/#riot`, `/#
   floor per gesture; scrolling up goes down. Floors are built on top as you arrive
 - Drag to look around (mouse: any direction; touch: sideways only). The camera stays in front of
   the two walls that open up
-- Mouse: the tower's outside walls ease out under the pointer and wobble back, and clicking a
-  bulging piece pulls it out of the wall for good; a window's glass pops out once half its frame has
-  gone (a reload puts them all back) (`world/ripple.js`);
-  pieces and props settle with a little spring as they land (`world/settle.js`)
+- Pieces and props settle with a little spring as they land (`world/settle.js`)
 - Roof: drag the piece hanging from the crane to swing it (`world/crane.js`); in the storm the wind
   swings and twists it too, and fights you for it
 - Click toys (`world/toys.js`): the kitchen's pan tosses what's in it, the Riot floor's coins topple
@@ -110,7 +107,7 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
   lights, lit windows in the tower and the city, a floodlight on the mast whose beam the rain shows up
   in, wind-driven rain, storm clouds lit by a low sun breaking through, and lightning.
   - The storm draws the drawing's own pieces: each instanced mesh gets a twin with a PBR material that
-    shares its geometry and instance matrices, so the build, the crane and pulled-out wall pieces all
+    shares its geometry and instance matrices, so the build and the crane all
     carry over. The floors' props (people, furniture, the car, the site screens and logos), the street
     furniture and the neighbours' rooms get lit twins too, following the drawing's every frame, so they
     show through the tower's glass (`#buildProps()` in storm.js). Indoors they take an indoor fill

@@ -11,7 +11,6 @@ import { Weather } from './weather.js';
 import { applyBlocks } from './palettes.js';
 import { buildScenes } from './exhibit.js';
 import { tickProps } from './settle.js';
-import { Ripple } from './ripple.js';
 import { Crane } from './crane.js';
 import { Toys } from './toys.js';
 import { Signs } from './signs.js';
@@ -157,9 +156,6 @@ export class World {
     this.view = { y: 0, span: 10, m: 1, w: 10, el: START_EL, az: 0, roll: 0, zoom: 1, dy: 0 };
     this.orbit = { az: 0, el: 0 }; // the viewer's drag, added to the stop's own angle
     this.lens = { z: 1, x: 0, y: 0 }; // the viewer's pinch zoom and pan (CSS px), on top of the shot
-    // Walls easing out under a mouse pointer (ripple.js): desktop only, and not with reduced motion
-    const mouse = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    this.ripple = mouse && !reducedMotion ? new Ripple(this.pieces, this.layout.W / 2) : null;
     // The roof crane's hook: grab the piece on it and swing it (crane.js)
     this.crane = new Crane(this.pieces, this.layout.crane, { reducedMotion });
     this.roofGroup = this.groups.group('roof');
@@ -167,7 +163,6 @@ export class World {
     this.toys = new Toys(this.props, { reducedMotion });
     // The lobby's contact signs pop a pixel sprite on hover (signs.js)
     this.signs = new Signs(this.props, { reducedMotion });
-    this.towerBox = new THREE.Box3(new THREE.Vector3(-this.layout.W / 2, -50, -this.layout.W / 2), new THREE.Vector3(this.layout.W / 2, this.layout.totalH, this.layout.W / 2));
     this.index = -1;
     this.raycaster = new THREE.Raycaster();
 
@@ -194,7 +189,6 @@ export class World {
       // Pieces and props springing as they land (settle.js)
       if (this.pieces.tick(now)) this.needsRender = true;
       if (tickProps(now)) this.needsRender = true;
-      if (this.ripple?.tick(now)) this.needsRender = true;
       if (this.crane.tick(now, this.#craneLive())) this.needsRender = true;
       if (this.toys.tick(now)) this.needsRender = true;
       if (this.signs.tick(now / 1000)) this.needsRender = true;
@@ -721,49 +715,6 @@ export class World {
     this.#pumpTextures();
     focusY.value = y;
     return Promise.all(promises);
-  }
-
-  /**
-   * The mouse is over the canvas at (clientX, clientY), or has left it (null): the outside walls
-   * under it ease out (ripple.js). Hits the tower's bounding box, which is cheap: only its two
-   * front faces count (the top and the far sides never have walls facing you).
-   */
-  hover(clientX, clientY) {
-    if (!this.ripple) return;
-    if (clientX == null) return this.ripple.setPointer(null);
-    const r = this.renderer.domElement.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hit = this.raycaster.ray.intersectBox(this.towerBox, _p);
-    const half = this.layout.W / 2;
-    const front = hit && (hit.x > half - 0.01 || hit.z > half - 0.01);
-    this.ripple.setPointer(front ? hit : null);
-  }
-
-  // ---------- Pulling bulging wall pieces out (ripple.js) ----------
-
-  /** The bulging wall piece under the pointer (the first thing it hits), or null. */
-  #bulgingAt(clientX, clientY) {
-    if (!this.ripple?.point) return null; // not over the walls that bulge
-    this.#rayAt(clientX, clientY);
-    for (const hit of this.raycaster.intersectObjects(this.pieces.meshes, false)) {
-      const rec = hit.object.userData.records[hit.instanceId];
-      if (rec.hidden) continue;
-      return this.ripple.bulging(rec) ? rec : null;
-    }
-    return null;
-  }
-
-  /** True if a click here would pull a piece out of the wall. */
-  wallAt(clientX, clientY) {
-    return !!this.#bulgingAt(clientX, clientY);
-  }
-
-  /** Click: pulls the bulging piece under the pointer out of the wall. Returns true if it did. */
-  pullWallAt(clientX, clientY) {
-    const rec = this.#bulgingAt(clientX, clientY);
-    if (rec) this.ripple.remove(rec);
-    return !!rec;
   }
 
   // ---------- The crane (roof only) ----------

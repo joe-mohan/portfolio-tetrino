@@ -455,7 +455,6 @@ function showToast(text) {
     pending = e;
     if (!first) return;
     requestAnimationFrame(() => {
-      world.hover(pending.clientX, pending.clientY); // walls ease out under the pointer
       if (world.craneAt(pending.clientX, pending.clientY)) {
         world.hoverSign(null);
         canvas.style.cursor = 'grab';
@@ -464,8 +463,7 @@ function showToast(text) {
         return;
       }
       const tag = world.pick(pending.clientX, pending.clientY);
-      const pullable = !tag && world.wallAt(pending.clientX, pending.clientY); // a bulging wall piece
-      canvas.style.cursor = (tag && (easterEggs[tag] || contact[tag] || tag === 'coins')) || pullable ? 'pointer' : '';
+      canvas.style.cursor = (tag && (easterEggs[tag] || contact[tag] || tag === 'coins')) ? 'pointer' : '';
       canvas.title = contact[tag]?.label ?? '';
       world.hoverSign(contact[tag] ? tag : null); // the sign's pixel sprite pops out
       pending = null;
@@ -473,13 +471,11 @@ function showToast(text) {
   });
   canvas.addEventListener('pointerleave', (e) => {
     if (e.pointerType !== 'mouse' || !world) return;
-    world.hover(null);
     world.hoverSign(null);
   });
   canvas.addEventListener('click', (e) => {
     if (dragged || !world) return; // the end of a drag, not a click
     const tag = world.pick(e.clientX, e.clientY);
-    if (!tag && world.pullWallAt(e.clientX, e.clientY)) return; // pulled a piece out of the wall
     if (tag && contact[tag]) {
       const { href } = contact[tag];
       if (href.startsWith('mailto:')) location.href = href;

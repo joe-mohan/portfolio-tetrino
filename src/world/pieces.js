@@ -112,7 +112,6 @@ const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _sq = new THREE.Matrix4();
-const _push = new THREE.Matrix4();
 // How far pieces travel (in cells) before vanishing / after spawning; enough to leave the frame.
 const RISE_MIN = 14;
 const RISE_VARY = 1; // all the same, so a falling piece never overtakes the row below it
@@ -203,7 +202,7 @@ export class PieceSystem {
   }
 
   #write(r, t) {
-    const flash = r.flash ?? smooth(0, 0.12, t) * (1 - smooth(0.3, 0.55, t)); // r.flash: ripple.js
+    const flash = smooth(0, 0.12, t) * (1 - smooth(0.3, 0.55, t));
     const m = clamp01((t - 0.2) / 0.8);
     // Like gravity in the game: constant speed, whole cells at a time, straight up or down.
     const cells = Math.floor(m * r.rise + 1e-6);
@@ -213,7 +212,7 @@ export class PieceSystem {
     // back in its final orientation before it gets near its neighbours.
     const high = clamp01((cells - TURN_CLEAR) / Math.max(1, r.rise - TURN_CLEAR));
     const done = n ? Math.min(n, Math.ceil(high * n)) : 0;
-    const s = t >= 1 || r.removed ? 1e-4 : 1; // r.removed: pulled out of the wall (ripple.js), for good // spawn / vanish instantly; never 0, keeps raycasting happy
+    const s = t >= 1 ? 1e-4 : 1; // spawn / vanish instantly; never 0, keeps raycasting happy
     _p.copy(r.centre);
     _p.y += cells;
     _q.setFromAxisAngle(r.axis, Math.sign(r.turns) * done * (Math.PI / 2));
@@ -231,7 +230,6 @@ export class PieceSystem {
     } else if (t > (r.t ?? 0)) {
       r.landed = 0;
     }
-    if (r.push && cells === 0) _m.premultiply(_push.makeTranslation(r.push.x, r.push.y, r.push.z)); // ripple.js
     if (r.landed && cells === 0) {
       const k = spring((now - r.landed) / 1000);
       if (k) _m.premultiply(squashAbout(r.centre.x, r.bottom, r.centre.z, k * PIECE_SQUASH, _sq));
@@ -239,7 +237,7 @@ export class PieceSystem {
     r.mesh.setMatrixAt(r.index, _m);
     r.mesh.geometry.attributes.aFx.setX(r.index, flash);
     r.mesh.userData.dirty = true;
-    r.hidden = t >= 1 || !!r.removed;
+    r.hidden = t >= 1;
     r.t = t;
     r.lift = cells; // cells above its place
   }
@@ -247,13 +245,6 @@ export class PieceSystem {
   /** Redraws a piece where it is now (after changing its pose). */
   write(r) {
     this.#write(r, r.t ?? 0);
-  }
-
-  /** Moves a standing piece `d` cells along `dir` from its place (null: back in place). */
-  nudge(r, dir, d = 0) {
-    if (dir) (r.push ??= new THREE.Vector3()).copy(dir).multiplyScalar(d);
-    else r.push = null;
-    this.#write(r, r.t);
   }
 
   /** Moves settling pieces on; true if any moved (the world then redraws). */
