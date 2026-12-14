@@ -276,8 +276,8 @@ export function plainMaterial(uniforms, params) {
 
 /**
  * The floors' props (people, furniture, the car...): their own vertex colours, lit. Indoors (inside
- * the tower), the sun barely reaches them: the sun's shadows only cover the roof, so the walls
- * wouldn't stop it; instead they take a little of it and an indoor fill (uIndoor, the weather's).
+ * the tower), the sun barely reaches them: they take a little of it and an indoor fill (uIndoor,
+ * the weather's).
  */
 export function propMaterial(uniforms, { indoor = false } = {}) {
   const m = plainMaterial(uniforms, { vertexColors: true, roughness: 0.6, metalness: 0 });

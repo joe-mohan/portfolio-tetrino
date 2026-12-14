@@ -34,7 +34,10 @@ const FIXED = {
 
 // What the crane's pieces are (building.js tags them), as aCine.w in materials.js
 // Phones: the storm drawn lighter (with no shadows, the floors' insides left out and less rain, above)
-export const PHONE = {
+export const MAX_SHADOW = 110; // longest the tower's ground shadow is drawn, in the sun's shadow map
+const _p = new THREE.Vector3();
+const _flat = new THREE.Vector3();
+const PHONE = {
   pixelRatio: 1.25, // the HDR scene's resolution, scaled up by the final pass
   bloom: 0.5, // bloom's resolution, of that
   envEvery: 10, // s between re-taking reflections while the sky changes
@@ -84,6 +87,8 @@ export class Storm {
     this.rainWind = new THREE.Vector3();
     this.cam = new THREE.PerspectiveCamera();
     const c = layout.crane;
+    this.towerTop = layout.totalH; // the sun's shadow box fits round these (#fitSunShadow)
+    this.towerHalf = layout.W / 2;
     this.pivot = c.pivot;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -210,6 +215,39 @@ export class Storm {
     this.envAt = this.uniforms.uTime.value;
   }
 
+  /**
+   * Fits the sun's shadow box round the whole tower, crane included, and the shadow it throws on the
+   * ground (capped in length when the sun is low), so the shadow meets the tower's foot.
+   */
+  #fitSunShadow() {
+    const sun = this.sun;
+    const cam = sun.shadow.camera;
+    const s = this.uniforms.uSunDir.value;
+    const H = this.towerTop;
+    const R = this.towerHalf;
+    sun.updateMatrixWorld();
+    sun.target.updateMatrixWorld();
+    cam.position.copy(sun.position);
+    cam.lookAt(sun.target.position);
+    cam.updateMatrixWorld();
+    const view = cam.matrixWorldInverse;
+    const reach = Math.min(H / Math.max(s.y, 0.05), MAX_SHADOW);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const x of [-R, R]) for (const z of [-R, R]) for (const y of [0, H]) {
+      for (const ground of [false, true]) {
+        if (ground && y === 0) continue;
+        _p.set(x, y, z);
+        if (ground) _p.addScaledVector(_flat.set(-s.x, 0, -s.z).normalize(), reach).setY(0);
+        _p.applyMatrix4(view);
+        x0 = Math.min(x0, _p.x); x1 = Math.max(x1, _p.x);
+        y0 = Math.min(y0, _p.y); y1 = Math.max(y1, _p.y);
+        z0 = Math.min(z0, -_p.z); z1 = Math.max(z1, -_p.z);
+      }
+    }
+    Object.assign(cam, { left: x0 - 1, right: x1 + 1, bottom: y0 - 1, top: y1 + 1, near: Math.max(0.5, z0 - 20), far: z1 + 5 });
+    cam.updateProjectionMatrix();
+  }
+
   /** Sets the lights, sky, fog and effects from the weather now (this.look). */
   #apply() {
     const L = this.look;
@@ -237,6 +275,7 @@ export class Storm {
     this.sun.color.setRGB(...L.sunCol);
     this.sun.intensity = L.sun;
     this.sun.position.copy(this.sun.target.position).addScaledVector(U.uSunDir.value, 80);
+    this.#fitSunShadow();
     this.flood.intensity = FIXED.flood * L.lamps;
     U.uLamps.value = L.lamps;
     this.faceMat.color.setRGB(...FIXED.floodCol).multiplyScalar(0.2 + 14 * L.lamps);
@@ -319,11 +358,12 @@ export class Storm {
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
     scene.add(this.hemi);
 
-    // The sun (the moon at night), with shadows on the roof. #apply() places it for the weather.
+    // The sun (the moon at night), its shadows over the whole tower and onto the ground. #apply() places it for the weather.
     const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 1));
     sun.target.position.copy(roof).add(new THREE.Vector3(0, 5, 0));
     sun.castShadow = !small; // phones: no shadow pass
-    sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
+    sun.shadow.mapSize.setScalar(small ? 1024 : 4096); // covers the whole tower and its shadow (#fitSunShadow)
+
     Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 40, far: 140 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;

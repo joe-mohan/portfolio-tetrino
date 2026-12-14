@@ -27,7 +27,7 @@ const stops = [
     roof: true,
     label: "Roof",
     kicker: "Topping out",
-    title: "Ready to build the next floor (or skyscraper)",
+    title: "Ready to build the next floor, or Skyscraper",
     body: [
       "That's the whole building, from the kitchen to the crane. I'm always happy to talk about interesting projects. Excited for what the next stage brings.",
     ],
