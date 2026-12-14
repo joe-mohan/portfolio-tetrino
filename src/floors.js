@@ -27,9 +27,9 @@ const stops = [
     roof: true,
     label: "Roof",
     kicker: "Topping out",
-    title: "Say hello",
+    title: "Ready to build the next floor (or skyscraper)",
     body: [
-      "That's the whole building, from the kitchen to the crane. I'm always happy to talk about interesting projects. Portfolio 100% vibe coded with Claude.",
+      "That's the whole building, from the kitchen to the crane. I'm always happy to talk about interesting projects. Excited for what the next stage brings.",
     ],
     links: contactLinks,
   },

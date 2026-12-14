@@ -297,9 +297,22 @@ async function goTo(target, { instant = false } = {}) {
   document.documentElement.classList.toggle('is-storm', storm);
   themeColor.content = storm ? '#12161c' : themeColor.dataset.paper;
 
+  wake();
   if (world) await world.goTo(i, { instant });
   liftArrow.textContent = '';
   busy = false;
+}
+
+// ---------- On the roof, hide the UI after a while left alone ----------
+const IDLE = 15000;
+let idleTimer = 0;
+function wake() {
+  clearTimeout(idleTimer);
+  document.documentElement.classList.remove('ui-idle');
+  if (floors[current]?.roof) idleTimer = setTimeout(() => document.documentElement.classList.add('ui-idle'), IDLE);
+}
+for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+  window.addEventListener(type, wake, { passive: true, capture: true });
 }
 
 // Only floor links (or no hash) move the lift: other hashes, like the skip link's, don't

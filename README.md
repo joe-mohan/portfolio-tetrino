@@ -121,6 +121,8 @@ public/sites/        site screenshots per floor (desktop hero, scrolled section,
     ranges of mountains lost in the haze. Windows everywhere sit in the middle of 2 x 2 cells, clear
     of the seams, and light up a tetromino at a time. One instanced mesh for the city, two for the
     mountains; the storm's camera sees further than the drawing's (`far`).
+  - **Left alone on the roof** for 15 s (`IDLE` in main.js) the panel and the lift fade out
+    (`.ui-idle`); a click, touch, scroll or key press (not just moving the mouse) brings them back. Other floors keep the UI.
   - **Accents**: the floors' colours (`uAccents`, `ACCENT` in glsl.js, muted) turn up around the
     tower too: about half the neighbour buildings have a few pieces painted in one of them; in the
     city about a quarter of the concrete buildings have a coloured shopfront fascia over a shop window

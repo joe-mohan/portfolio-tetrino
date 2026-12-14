@@ -482,6 +482,15 @@ a:focus-visible, button:focus-visible {
 }
 .no-webgl .panel[hidden] { display: block; }
 
+/* Left alone on the roof for a while, the panel and the lift fade away to leave the view (main.js:
+   IDLE); any interaction brings them back */
+.panels, .lift { transition: opacity 0.5s ease, visibility 0s; }
+.ui-idle .panels, .ui-idle .lift {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 1.6s ease, visibility 0s 1.6s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
